@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+
+import '../data/sites.dart';
+import '../models/site.dart';
+import '../services/calendar_service.dart';
+import '../theme/app_theme.dart';
+import 'web_page.dart';
+
+/// 校历：从教务处页面取出校历图片，在 App 内直接查看，支持缩放。
+class CalendarPage extends StatefulWidget {
+  const CalendarPage({super.key});
+
+  @override
+  State<CalendarPage> createState() => _CalendarPageState();
+}
+
+class _CalendarPageState extends State<CalendarPage> {
+  static const String _indexUrl = CalendarService.indexUrl;
+
+  bool _loadingEntries = true;
+  bool _loadingImages = false;
+  String? _error;
+  List<CalendarEntry> _entries = <CalendarEntry>[];
+  CalendarEntry? _selected;
+  List<String> _images = <String>[];
+  int _page = 0;
+  int _loadToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEntries();
+  }
+
+  Future<void> _loadEntries() async {
+    setState(() {
+      _loadingEntries = true;
+      _error = null;
+    });
+
+    final List<CalendarEntry> entries =
+        await CalendarService.instance.loadEntries();
+    if (!mounted) return;
+
+    if (entries.isEmpty) {
+      setState(() {
+        _entries = <CalendarEntry>[];
+        _loadingEntries = false;
+        _error = '没有从教务处页面找到校历，可能是页面结构有变化';
+      });
+      return;
+    }
+
+    final CalendarEntry? selected = CalendarService.pickDefault(entries);
+    setState(() {
+      _entries = entries;
+      _selected = selected;
+      _loadingEntries = false;
+    });
+    if (selected != null) await _loadImages(selected);
+  }
+
+  Future<void> _loadImages(CalendarEntry entry) async {
+    final int token = ++_loadToken;
+    setState(() {
+      _selected = entry;
+      _images = <String>[];
+      _page = 0;
+      _loadingImages = true;
+      _error = null;
+    });
+
+    final List<String> images =
+        await CalendarService.instance.loadImages(entry);
+    if (!mounted || token != _loadToken) return;
+
+    setState(() {
+      _images = images;
+      _loadingImages = false;
+      if (images.isEmpty) {
+        _error = '这一期的校历没有找到图片，可以在网页中查看';
+      }
+    });
+  }
+
+  void _openInBrowser() {
+    final Site site = Sites.byId('calendar')!;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WebPage(site: site, overrideUrl: _indexUrl),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text(
+              '校历',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            if (_selected != null)
+              Text(
+                _selected!.displayTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          IconButton(
+            tooltip: '刷新',
+            onPressed: _loadingEntries
+                ? null
+                : () {
+                    if (_selected != null) {
+                      _loadImages(_selected!);
+                    } else {
+                      _loadEntries();
+                    }
+                  },
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+          ),
+          IconButton(
+            tooltip: '在网页中查看',
+            onPressed: _openInBrowser,
+            icon: const Icon(Icons.open_in_browser_rounded, size: 20),
+          ),
+        ],
+      ),
+      body: _buildBody(theme),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    if (_loadingEntries) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '正在获取校历…',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: <Widget>[
+        if (_entries.length > 1)
+          SizedBox(
+            height: 52,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              itemCount: _entries.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (BuildContext context, int index) {
+                final CalendarEntry entry = _entries[index];
+                final bool selected = entry.url == _selected?.url;
+                return ChoiceChip(
+                  label: Text(
+                    entry.displayTitle,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  selected: selected,
+                  showCheckmark: false,
+                  onSelected: (_) => _loadImages(entry),
+                );
+              },
+            ),
+          ),
+        Expanded(child: _buildContent(theme)),
+      ],
+    );
+  }
+
+  Widget _buildContent(ThemeData theme) {
+    if (_loadingImages) {
+      return const Center(
+        child: SizedBox(
+          width: 26,
+          height: 26,
+          child: CircularProgressIndicator(strokeWidth: 2.4),
+        ),
+      );
+    }
+
+    if (_images.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(28, 60, 28, 28),
+        child: Column(
+          children: <Widget>[
+            Icon(
+              Icons.broken_image_outlined,
+              size: 46,
+              color: theme.colorScheme.onSurfaceVariant.withOpacity(0.5),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              _error ?? '没有找到校历图片',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _loadingEntries
+                  ? null
+                  : () {
+                      if (_selected != null) {
+                        _loadImages(_selected!);
+                      } else {
+                        _loadEntries();
+                      }
+                    },
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('重新获取'),
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: _openInBrowser,
+              child: const Text('在网页中查看'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: PageView.builder(
+            itemCount: _images.length,
+            onPageChanged: (int index) => setState(() => _page = index),
+            itemBuilder: (BuildContext context, int index) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: ColoredBox(
+                    color: theme.colorScheme.surface,
+                    child: _ZoomableImage(
+                      key: ValueKey<String>(_images[index]),
+                      url: _images[index],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                Icons.zoom_in_rounded,
+                size: 14,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '双指缩放 · 双击放大',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              if (_images.length > 1)
+                Text(
+                  '${_page + 1} / ${_images.length}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ZoomableImage extends StatefulWidget {
+  const _ZoomableImage({super.key, required this.url});
+
+  final String url;
+
+  @override
+  State<_ZoomableImage> createState() => _ZoomableImageState();
+}
+
+class _ZoomableImageState extends State<_ZoomableImage> {
+  final TransformationController _controller = TransformationController();
+  TapDownDetails? _doubleTapDetails;
+  bool _failed = false;
+  int _attempt = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleDoubleTap() {
+    final Offset? position = _doubleTapDetails?.localPosition;
+    if (_controller.value.getMaxScaleOnAxis() > 1.01) {
+      _controller.value = Matrix4.identity();
+      return;
+    }
+    if (position == null) return;
+    const double scale = 2.5;
+    final double x = -position.dx * (scale - 1);
+    final double y = -position.dy * (scale - 1);
+    _controller.value = Matrix4.identity()
+      ..translate(x, y)
+      ..scale(scale);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return GestureDetector(
+      onDoubleTapDown: (TapDownDetails details) =>
+          _doubleTapDetails = details,
+      onDoubleTap: _handleDoubleTap,
+      child: InteractiveViewer(
+        transformationController: _controller,
+        minScale: 1,
+        maxScale: 5,
+        child: SizedBox.expand(
+          child: _failed
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.broken_image_outlined,
+                        size: 40,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '图片加载失败，请检查是否在校园网',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: () => setState(() {
+                          _failed = false;
+                          _attempt++;
+                        }),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                )
+              : Image.network(
+                  widget.url,
+                  key: ValueKey<String>('${widget.url}#$_attempt'),
+                  fit: BoxFit.contain,
+                  loadingBuilder: (
+                    BuildContext context,
+                    Widget child,
+                    ImageChunkEvent? progress,
+                  ) {
+                    if (progress == null) return child;
+                    final int? total = progress.expectedTotalBytes;
+                    return Center(
+                      child: SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          value: total == null
+                              ? null
+                              : progress.cumulativeBytesLoaded / total,
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (
+                    BuildContext context,
+                    Object error,
+                    StackTrace? stackTrace,
+                  ) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted && !_failed) setState(() => _failed = true);
+                    });
+                    return const SizedBox.shrink();
+                  },
+                ),
+        ),
+      ),
+    );
+  }
+}

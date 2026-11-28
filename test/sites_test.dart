@@ -39,4 +39,12 @@ void main() {
     }
     expect(Sites.byId('calendar')!.requiresWeChat, isFalse);
   });
+
+  test('校历使用图片查看器，其余入口走内置浏览器', () {
+    expect(Sites.byId('calendar')!.kind, SiteKind.calendar);
+    for (final Site site in Sites.all) {
+      if (site.id == 'calendar') continue;
+      expect(site.kind, SiteKind.web, reason: '${site.id} 应为网页入口');
+    }
+  });
 }

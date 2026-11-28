@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_info.dart';
-import '../services/cookie_service.dart';
+import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
 import '../theme/app_theme.dart';
+import 'login_page.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -13,6 +14,7 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final SettingsController settings = context.watch<SettingsController>();
+    final AuthController auth = context.watch<AuthController>();
 
     return Scaffold(
       appBar: AppBar(
@@ -67,6 +69,40 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          const _SectionTitle('账号'),
+          _Card(
+            child: ListTile(
+              leading: Icon(
+                auth.isLoggedIn
+                    ? Icons.verified_user_rounded
+                    : Icons.person_outline_rounded,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: Text(
+                auth.isLoggedIn ? '信息门户已登录' : '未登录信息门户',
+                style: const TextStyle(fontSize: 14.5),
+              ),
+              subtitle: Text(
+                auth.isLoggedIn
+                    ? '${auth.username ?? '已保存账号'} · 登录状态保存在本地 Cookie'
+                    : '登录后，教务等系统免二次输入',
+                style: const TextStyle(fontSize: 11.5, height: 1.4),
+              ),
+              trailing: auth.isLoggedIn
+                  ? TextButton(
+                      onPressed: () => auth.logout(),
+                      child: const Text('退出'),
+                    )
+                  : FilledButton(
+                      onPressed: () => _openLogin(context),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      child: const Text('登录', style: TextStyle(fontSize: 12.5)),
+                    ),
+            ),
+          ),
           const _SectionTitle('校园网络'),
           Consumer<NetworkController>(
             builder: (BuildContext context, NetworkController network, _) {
@@ -105,6 +141,71 @@ class SettingsPage extends StatelessWidget {
                           ? null
                           : () => network.refresh(),
                     ),
+                    const Divider(indent: 16, endIndent: 16, height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '网络判断方式',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<NetworkPreference>(
+                              segments: const <ButtonSegment<NetworkPreference>>[
+                                ButtonSegment<NetworkPreference>(
+                                  value: NetworkPreference.auto,
+                                  label: Text('自动'),
+                                ),
+                                ButtonSegment<NetworkPreference>(
+                                  value: NetworkPreference.intranet,
+                                  label: Text('强制内网'),
+                                ),
+                                ButtonSegment<NetworkPreference>(
+                                  value: NetworkPreference.extranet,
+                                  label: Text('强制外网'),
+                                ),
+                              ],
+                              selected: <NetworkPreference>{network.preference},
+                              showSelectedIcon: false,
+                              style: const ButtonStyle(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onSelectionChanged:
+                                  (Set<NetworkPreference> selection) {
+                                if (selection.isEmpty) return;
+                                network.setPreference(selection.first);
+                              },
+                            ),
+                          ),
+                          if (network.detail != null) ...<Widget>[
+                            const SizedBox(height: 10),
+                            Text(
+                              network.detail!,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    fontSize: 10.5,
+                                    height: 1.4,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               );
@@ -128,8 +229,9 @@ class SettingsPage extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
                   child: Text(
-                    '账号密码只在对应学校网站的登录页中输入，App 不会读取、保存或上传凭据。'
-                    '登录状态保存在系统 WebView 的本地 Cookie 中，卸载 App 或清除数据后失效。',
+                    '学号与密码只在登录时使用一次，由 App 填入学校统一身份认证页面，'
+                    '不会保存、不会上传到第三方。登录状态保存在系统 WebView 的本地 Cookie 中，'
+                    '卸载 App 或清除数据后失效。',
                     style: TextStyle(fontSize: 11.5, height: 1.6),
                   ),
                 ),
@@ -183,6 +285,17 @@ class SettingsPage extends StatelessWidget {
     return '上次检测 ${time.month}月${time.day}日 $hh:$mm';
   }
 
+  Future<void> _openLogin(BuildContext context) async {
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+    );
+    if (ok == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('信息门户已登录')),
+      );
+    }
+  }
+
   Future<void> _confirmClear(BuildContext context) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -204,7 +317,7 @@ class SettingsPage extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
-    await CookieService.clearLoginData();
+    await context.read<AuthController>().logout();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('登录数据已清除')),

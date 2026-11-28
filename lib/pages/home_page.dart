@@ -5,10 +5,14 @@ import 'package:provider/provider.dart';
 import '../core/app_info.dart';
 import '../data/sites.dart';
 import '../models/site.dart';
+import '../services/portal_service.dart';
+import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/site_card.dart';
+import 'calendar_page.dart';
+import 'login_page.dart';
 import 'settings_page.dart';
 import 'web_page.dart';
 import 'wechat_guide_page.dart';
@@ -36,23 +40,115 @@ class _HomePageState extends State<HomePage> {
     setState(() => _query = next);
   }
 
-  void _openSite(Site site) {
+  Future<void> _openSite(Site site) async {
     context.read<SettingsController>().setLastSite(site.id);
+
+    if (site.kind == SiteKind.calendar) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const CalendarPage()),
+      );
+      return;
+    }
+
+    if (site.id == 'jwgl') {
+      await _openJwgl(site);
+      return;
+    }
+
     Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 220),
-        reverseTransitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (_, __, ___) => site.requiresWeChat
+      _route(
+        site.requiresWeChat
             ? WeChatGuidePage(site: site)
             : WebPage(site: site),
-        transitionsBuilder: (_, Animation<double> animation, __, Widget child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-            child: child,
-          );
-        },
       ),
     );
+  }
+
+  /// 教务系统：校内直连；校外先从信息门户里取回 WebVPN 生成的地址。
+  Future<void> _openJwgl(Site site) async {
+    final NavigatorState navigator = Navigator.of(context);
+    final NetworkController network = context.read<NetworkController>();
+    final AuthController auth = context.read<AuthController>();
+
+    if (network.onCampus) {
+      navigator.push(_route(WebPage(site: site)));
+      return;
+    }
+
+    if (!auth.isLoggedIn) {
+      final bool? loggedIn = await navigator.push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+      );
+      if (!mounted || loggedIn != true) return;
+    }
+
+    if (!mounted) return;
+    final BuildContext pageContext = context;
+    bool dialogOpen = true;
+    showDialog<void>(
+      context: pageContext,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(child: Text('正在从信息门户获取教务系统地址…')),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(() => dialogOpen = false);
+
+    String? resolved;
+    try {
+      resolved = await PortalService.instance.resolveAppUrl('教务');
+    } finally {
+      if (pageContext.mounted && dialogOpen) {
+        Navigator.of(pageContext, rootNavigator: true).pop();
+      }
+    }
+    if (!mounted) return;
+
+    navigator.push(
+      _route(
+        WebPage(
+          site: site,
+          overrideUrl: resolved ?? PortalService.portalUrl,
+        ),
+      ),
+    );
+  }
+
+  PageRouteBuilder<void> _route(Widget page) {
+    return PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 220),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, __, ___) => page,
+      transitionsBuilder: (_, Animation<double> animation, __, Widget child) {
+        return FadeTransition(
+          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+          child: child,
+        );
+      },
+    );
+  }
+
+  Future<void> _openLogin() async {
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+    );
+    if (ok == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('信息门户已登录')),
+      );
+    }
   }
 
   void _toggleFavorite(Site site) {
@@ -87,6 +183,13 @@ class _HomePageState extends State<HomePage> {
         Sites.all.where(_matches).toList(growable: false);
 
     final List<Widget> sections = <Widget>[];
+
+    if (_query.isEmpty) {
+      sections.addAll(<Widget>[
+        const SizedBox(height: 18),
+        _AccountCard(onLogin: _openLogin),
+      ]);
+    }
 
     if (_query.isEmpty && lastSite != null) {
       sections.addAll(<Widget>[
@@ -472,7 +575,9 @@ class _NetworkPill extends StatelessWidget {
                   ),
                 const SizedBox(width: 7),
                 Text(
-                  network.status.label,
+                  network.isManual
+                      ? '${network.status.label} · 手动'
+                      : network.status.label,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11.5,
@@ -557,6 +662,91 @@ class _RecentCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({required this.onLogin});
+
+  final VoidCallback onLogin;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final AuthController auth = context.watch<AuthController>();
+    final bool loggedIn = auth.isLoggedIn;
+    final Color accent = loggedIn
+        ? const Color(0xFF0E7C66)
+        : theme.colorScheme.primary;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.cardColor(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accent.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              loggedIn
+                  ? Icons.verified_user_rounded
+                  : Icons.person_outline_rounded,
+              size: 18,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  loggedIn ? '信息门户已登录' : '登录信息门户',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  loggedIn
+                      ? '${auth.username?.isNotEmpty == true ? auth.username : '账号'} · 教务等系统免二次登录'
+                      : '一次登录，门户与教务通用',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (loggedIn)
+            TextButton(
+              onPressed: () => context.read<AuthController>().logout(),
+              child: const Text('退出', style: TextStyle(fontSize: 12)),
+            )
+          else
+            FilledButton.tonal(
+              onPressed: onLogin,
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              child: const Text('登录', style: TextStyle(fontSize: 12.5)),
+            ),
+        ],
       ),
     );
   }

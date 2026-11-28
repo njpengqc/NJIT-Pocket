@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 当前所处的网络环境。
 enum CampusNetwork {
@@ -24,38 +24,146 @@ enum CampusNetwork {
   }
 }
 
-/// 通过探测信息门户的内网 / 外网地址判断当前网络环境，
-/// 不需要 WiFi 名称权限，也能在 4G / 热点等场景下工作。
+/// 用户对网络判断的手动覆盖。
+enum NetworkPreference {
+  auto('自动判断'),
+  intranet('强制内网'),
+  extranet('强制外网');
+
+  const NetworkPreference(this.label);
+
+  final String label;
+}
+
+/// 判断当前是否处于校园网。
+///
+/// 关键点：**不能再以"能否访问 ehall"作为内网依据**——信息门户在校外也能打开，
+/// 会把 4G/5G 和其他 WiFi 全部误判成内网。
+/// 现在的判断顺序：
+/// 1. 手动覆盖（设置页可选）；
+/// 2. 校园内网域名是否解析到私有地址（10/8、172.16/12、192.168/16 等）；
+/// 3. 外网门户是否可达；
+/// 4. 都不可用则视为断网。
 class NetworkController extends ChangeNotifier {
-  static const String _intranetProbe = 'http://ehall.njit.edu.cn';
+  static const String _prefKey = 'network_preference';
+
+  static const List<String> _intranetHosts = <String>[
+    'ehall.njit.edu.cn',
+    'jwjxnew.njit.edu.cn',
+  ];
   static const String _extranetProbe = 'https://ehallsdp.njit.edu.cn';
 
   CampusNetwork _status = CampusNetwork.checking;
+  NetworkPreference _preference = NetworkPreference.auto;
+  String? _detail;
   DateTime? _checkedAt;
   bool _disposed = false;
 
   CampusNetwork get status => _status;
+
+  NetworkPreference get preference => _preference;
+
+  bool get isManual => _preference != NetworkPreference.auto;
+
+  String? get detail => _detail;
 
   DateTime? get checkedAt => _checkedAt;
 
   /// 是否处于校园网环境（决定加载内网还是外网地址）。
   bool get onCampus => _status == CampusNetwork.intranet;
 
+  Future<void> loadPreference() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      _preference = _decodePreference(prefs.getString(_prefKey));
+    } catch (_) {
+      // 读取失败时保持自动判断。
+    }
+    _notify();
+  }
+
+  Future<void> setPreference(NetworkPreference value) async {
+    _preference = value;
+    _notify();
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefKey, value.name);
+    } catch (_) {
+      // 忽略持久化失败。
+    }
+    await refresh();
+  }
+
   Future<void> refresh() async {
     if (_status != CampusNetwork.checking) {
       _status = CampusNetwork.checking;
+      _detail = '正在检测网络…';
       _notify();
     }
-    final CampusNetwork result = await _probe();
-    _status = result;
+    _status = await _probe();
     _checkedAt = DateTime.now();
     _notify();
   }
 
   Future<CampusNetwork> _probe() async {
-    if (await _reachable(_intranetProbe)) return CampusNetwork.intranet;
-    if (await _reachable(_extranetProbe)) return CampusNetwork.extranet;
+    switch (_preference) {
+      case NetworkPreference.intranet:
+        _detail = '已手动指定为校园内网';
+        return CampusNetwork.intranet;
+      case NetworkPreference.extranet:
+        _detail = '已手动指定为校外网络';
+        return CampusNetwork.extranet;
+      case NetworkPreference.auto:
+        break;
+    }
+
+    for (final String host in _intranetHosts) {
+      final InternetAddress? address = await _resolvePrivate(host);
+      if (address != null) {
+        _detail = '$host 解析到内网地址 ${address.address}';
+        return CampusNetwork.intranet;
+      }
+    }
+
+    if (await _reachable(_extranetProbe)) {
+      _detail = '内网域名不可用，使用外网门户 ehallsdp.njit.edu.cn';
+      return CampusNetwork.extranet;
+    }
+
+    _detail = '无法连接学校服务器，请检查网络';
     return CampusNetwork.offline;
+  }
+
+  /// 只有解析到私有地址才算内网；公网可访问的信息门户不再作为依据。
+  Future<InternetAddress?> _resolvePrivate(String host) async {
+    try {
+      final List<InternetAddress> addresses = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.any,
+      ).timeout(const Duration(seconds: 5));
+      for (final InternetAddress address in addresses) {
+        if (_isPrivate(address)) return address;
+      }
+    } catch (_) {
+      // DNS 失败说明不在校园网。
+    }
+    return null;
+  }
+
+  bool _isPrivate(InternetAddress address) {
+    final List<int> bytes = address.rawAddress;
+    if (bytes.length == 4) {
+      return bytes[0] == 10 ||
+          (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+          (bytes[0] == 192 && bytes[1] == 168) ||
+          bytes[0] == 127 ||
+          (bytes[0] == 169 && bytes[1] == 254);
+    }
+    if (bytes.length == 16) {
+      // fc00::/7 唯一本地地址
+      return (bytes[0] & 0xfe) == 0xfc;
+    }
+    return false;
   }
 
   Future<bool> _reachable(String url) async {
@@ -67,9 +175,8 @@ class NetworkController extends ChangeNotifier {
       final HttpClientRequest request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 5));
-      // 只关心"能否连上"，不跟随跳转，避免 https 证书问题造成误判。
       request.followRedirects = false;
-      request.headers.set(HttpHeaders.userAgentHeader, 'NJITPocket/1.0');
+      request.headers.set(HttpHeaders.userAgentHeader, 'NJITPocket/1.1');
       final HttpClientResponse response = await request
           .close()
           .timeout(const Duration(seconds: 6));
@@ -79,6 +186,17 @@ class NetworkController extends ChangeNotifier {
       return false;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  NetworkPreference _decodePreference(String? raw) {
+    switch (raw) {
+      case 'intranet':
+        return NetworkPreference.intranet;
+      case 'extranet':
+        return NetworkPreference.extranet;
+      default:
+        return NetworkPreference.auto;
     }
   }
 

@@ -11,6 +11,15 @@ enum SiteCategory {
   final IconData icon;
 }
 
+/// 入口打开方式。
+enum SiteKind {
+  /// 在内置浏览器中打开。
+  web,
+
+  /// 校历等需要解析图片的专用页面。
+  calendar,
+}
+
 /// 一个校园服务入口。
 ///
 /// [intranetUrl] / [extranetUrl] 同时存在时，App 会根据当前网络自动选择：
@@ -28,6 +37,7 @@ class Site {
     this.extranetUrl,
     this.requiresWeChat = false,
     this.viaPortal = false,
+    this.kind = SiteKind.web,
     this.note,
   });
 
@@ -60,6 +70,9 @@ class Site {
 
   /// 该站点需要先在信息门户完成登录。
   final bool viaPortal;
+
+  /// 打开方式。
+  final SiteKind kind;
 
   /// 进入站点后展示的提示。
   final String? note;

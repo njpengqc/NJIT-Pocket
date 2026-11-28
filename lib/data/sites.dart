@@ -28,16 +28,19 @@ class Sites {
       colors: <Color>[Color(0xFF0F5C6B), Color(0xFF17A2B8)],
       url: 'http://jwjxnew.njit.edu.cn/jwglxt/xtgl/index_initMenu.html',
       viaPortal: true,
-      note: '教务系统需要通过信息门户单点登录。若页面提示未登录，请先打开"信息门户"完成登录，再回到这里。',
+      note: '教务系统通过信息门户单点登录。校内直接打开；校外时 App 会从信息门户里'
+          '自动取回 WebVPN 地址（casb.njit.edu.cn/http/webvpn...），因此需要先登录信息门户。',
     ),
     Site(
       id: 'calendar',
       name: '校历',
-      summary: '本学期教学周与放假安排',
+      summary: '按学年查看，图片可直接缩放',
       category: SiteCategory.study,
       icon: Icons.calendar_month_rounded,
       colors: <Color>[Color(0xFF6D3E9C), Color(0xFFA56CC8)],
       url: 'https://jwc.njit.edu.cn/jxrl/xxxl.htm',
+      kind: SiteKind.calendar,
+      note: '从教务处校历页面解析当前学年，默认打开本学期校历图片，支持双指缩放和双击放大。',
     ),
     Site(
       id: 'repair',
