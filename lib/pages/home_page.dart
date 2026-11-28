@@ -116,6 +116,14 @@ class _HomePageState extends State<HomePage> {
     }
     if (!mounted) return;
 
+    if (resolved == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('没能自动定位教务入口，已打开信息门户，请点击「教务系统」'),
+        ),
+      );
+    }
+
     navigator.push(
       _route(
         WebPage(

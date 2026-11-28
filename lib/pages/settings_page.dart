@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_info.dart';
+import '../services/launcher_service.dart';
 import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
@@ -256,6 +257,19 @@ class SettingsPage extends StatelessWidget {
                   title: const Text('免责声明', style: TextStyle(fontSize: 14.5)),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 20),
                   onTap: () => _showDisclaimer(context),
+                ),
+                const Divider(indent: 16, endIndent: 16, height: 1),
+                ListTile(
+                  leading: const Icon(Icons.code_rounded),
+                  title: const Text('GitHub 仓库', style: TextStyle(fontSize: 14.5)),
+                  subtitle: const Text(
+                    'github.com/njpengqc/NJIT-Pocket',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                  onTap: () => LauncherService.openExternal(
+                    'https://github.com/njpengqc/NJIT-Pocket',
+                  ),
                 ),
               ],
             ),

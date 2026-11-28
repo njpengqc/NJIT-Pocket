@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -15,12 +17,22 @@ class CalendarEntry {
   final String url;
   final int startYear;
 
+  /// 卡片 / 标题栏里用的短名称，例如「2025-2026 第一学期」。
   String get displayTitle {
-    String text = title.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (text.isEmpty) {
-      return '$startYear-${startYear + 1} 学年';
+    final String text = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final RegExpMatch? range =
+        RegExp(r'(20\d{2})\s*[-—–~至]\s*(20\d{2})').firstMatch(text);
+    final RegExpMatch? term =
+        RegExp(r'第\s*([一二三四五六1-6])\s*学期').firstMatch(text);
+
+    if (range != null) {
+      final String start = range.group(1) ?? '$startYear';
+      final String end = range.group(2) ?? '${startYear + 1}';
+      final String termText = term != null ? ' 第${term.group(1)}学期' : '';
+      return '$start-$end$termText';
     }
-    if (text.length > 22) text = '${text.substring(0, 22)}…';
+    if (text.isEmpty) return '$startYear-${startYear + 1} 学年';
+    if (text.length > 14) return '${text.substring(0, 14)}…';
     return text;
   }
 }
@@ -134,8 +146,38 @@ class CalendarService {
     return loadImagesFromPage(entry.url);
   }
 
-  Future<List<String>> loadImagesFromPage(String url) async {
-    final String? raw = await runHeadlessPage<String>(
+  /// 下载图片字节，用于保存到相册。
+  Future<Uint8List?> downloadImage(String url) async {
+    final HttpClient client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..idleTimeout = const Duration(seconds: 5);
+    try {
+      final HttpClientRequest request = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 12));
+      request.followRedirects = true;
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
+      );
+      final HttpClientResponse response =
+          await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode != HttpStatus.ok) return null;
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      await for (final List<int> chunk
+          in response.timeout(const Duration(seconds: 20))) {
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<List<String>> loadImagesFromPage(String url) async {    final String? raw = await runHeadlessPage<String>(
       url: url,
       timeout: const Duration(seconds: 35),
       action: (InAppWebViewController controller) async {

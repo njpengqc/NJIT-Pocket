@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'cookie_service.dart';
 import 'headless_web.dart';
 
 enum PortalLoginOutcome { success, needCaptcha, needManual, failed }
@@ -43,11 +47,7 @@ class PortalPageState {
   }
 }
 
-/// 信息门户 / 统一身份认证的自动化封装。
-///
-/// 登录方式：把门户加载到一个不可见的 WebView 里，找到真实的登录表单，
-/// 由 App 的原生输入框把账号密码填进页面并提交——密码仍然走学校页面自身的
-/// 加密逻辑，App 不保存密码，也不需要逆向 CAS 的加密算法。
+/// 信息门户的探测与地址解析。
 class PortalService {
   PortalService._();
 
@@ -56,7 +56,7 @@ class PortalService {
   static const String portalUrl = 'https://ehallsdp.njit.edu.cn';
   static const String intranetPortalUrl = 'http://ehall.njit.edu.cn';
 
-  static const String _stateJs = r"""
+  static const String stateJs = r"""
 (function () {
   function visible(el) {
     try {
@@ -93,8 +93,9 @@ class PortalService {
 })()
 """;
 
-  static const String _fillJs = r"""
-(function (u, p) {
+  /// 把账号、密码、验证码填进学校登录页并提交（密码由页面自身加密）。
+  static const String fillJs = r"""
+(function (u, p, c) {
   function visible(el) {
     try {
       var r = el.getBoundingClientRect();
@@ -113,7 +114,7 @@ class PortalService {
     });
   }
   var all = document.querySelectorAll('input');
-  var user = null, pwd = null, fallback = null;
+  var user = null, pwd = null, cap = null, fallback = null;
   for (var i = 0; i < all.length; i++) {
     var el = all[i];
     if (!visible(el)) continue;
@@ -123,6 +124,7 @@ class PortalService {
         type === 'button' || type === 'image' || type === 'file') continue;
     var key = ((el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '') +
       ' ' + (el.autocomplete || '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
+    if (/captcha|verify|checkcode|vcode|验证码/.test(key)) { cap = el; continue; }
     if (/user|account|uname|学号|账号|工号|name/.test(key)) user = el;
     if (!fallback) fallback = el;
   }
@@ -130,6 +132,7 @@ class PortalService {
   if (!user || !pwd) return 'NO_FORM';
   setVal(user, u);
   setVal(pwd, p);
+  if (cap && c) setVal(cap, c);
   var candidates = document.querySelectorAll('button, input[type=submit], input[type=button], a, div[role=button]');
   var btn = null;
   for (var j = 0; j < candidates.length; j++) {
@@ -144,24 +147,88 @@ class PortalService {
 })(__ARGS__)
 """;
 
-  static const String _appLinkJs = r"""
+  /// 把验证码图片转成 dataURL，避免处理 Cookie 和跨域。
+  static const String captchaJs = r"""
+(function () {
+  var imgs = document.images;
+  function keyOf(img) {
+    return ((img.id || '') + ' ' + (img.name || '') + ' ' + (img.className || '') +
+      ' ' + (img.src || '')).toLowerCase();
+  }
+  for (var i = 0; i < imgs.length; i++) {
+    var img = imgs[i];
+    if (!/captcha|validate|verify|checkcode|vcode/.test(keyOf(img))) continue;
+    try {
+      if (!img.complete || !img.naturalWidth) continue;
+      var c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      return c.toDataURL('image/png');
+    } catch (e) { return ''; }
+  }
+  return '';
+})()
+""";
+
+  static const String refreshCaptchaJs = r"""
+(function () {
+  var links = document.querySelectorAll('a, span, button, div');
+  for (var i = 0; i < links.length; i++) {
+    var t = (links[i].innerText || '').trim();
+    if (t.length <= 8 && /换一张|刷新|看不清|点击刷新/.test(t)) {
+      try { links[i].click(); return 'CLICKED'; } catch (e) {}
+    }
+  }
+  var imgs = document.images;
+  for (var j = 0; j < imgs.length; j++) {
+    var img = imgs[j];
+    var key = ((img.id || '') + ' ' + (img.className || '') + ' ' + (img.src || '')).toLowerCase();
+    if (/captcha|validate|verify|checkcode|vcode/.test(key)) {
+      try {
+        var src = img.getAttribute('src') || img.src;
+        var base = src.split('?')[0];
+        img.setAttribute('src', base + '?t=' + Date.now());
+        return 'REFRESHED';
+      } catch (e) {}
+    }
+  }
+  return 'NOT_FOUND';
+})()
+""";
+
+  static const String appLinkJs = r"""
 (function (k) {
   var out = [];
+  var seen = {};
+  function add(t, h) {
+    if (!h || seen[h]) return;
+    seen[h] = 1;
+    out.push({ t: (t || '').slice(0, 60), h: h });
+  }
   var nodes = document.querySelectorAll('a[href]');
   for (var i = 0; i < nodes.length; i++) {
     var a = nodes[i];
     var t = ((a.innerText || a.textContent || '') + ' ' + (a.title || '')).replace(/\s+/g, ' ').trim();
     var h = a.href || '';
-    if (!h) continue;
-    if (t.indexOf(k) >= 0 || h.toLowerCase().indexOf('jwglxt') >= 0) {
-      out.push({ t: t.slice(0, 60), h: h });
-    }
+    if (t.indexOf(k) >= 0 || h.toLowerCase().indexOf('jwglxt') >= 0) add(t, h);
+  }
+  var attrNodes = document.querySelectorAll('[appid], [data-appid], [data-app-id], [appshowurl], [data-url]');
+  for (var j = 0; j < attrNodes.length; j++) {
+    var n = attrNodes[j];
+    var text = ((n.innerText || n.textContent || '') + ' ' + (n.title || '')).replace(/\s+/g, ' ').trim();
+    if (text.length > 160) continue;
+    if (text.indexOf(k) < 0) continue;
+    var appId = n.getAttribute('appid') || n.getAttribute('data-appid') || n.getAttribute('data-app-id');
+    var raw = n.getAttribute('appshowurl') || n.getAttribute('data-url') || '';
+    if (appId) add(text, location.origin + '/appShow?appId=' + encodeURIComponent(appId));
+    else if (raw) add(text, raw.indexOf('http') === 0 ? raw : location.origin + raw);
   }
   return JSON.stringify(out);
 })(__KEY__)
 """;
 
-  static const String _clickAppJs = r"""
+  static const String clickAppJs = r"""
 (function (k) {
   var nodes = document.querySelectorAll('a, div, span, li, button');
   for (var i = 0; i < nodes.length; i++) {
@@ -169,7 +236,11 @@ class PortalService {
     var t = ((n.innerText || n.textContent || '')).replace(/\s+/g, ' ').trim();
     if (t.length === 0 || t.length > 16) continue;
     if (t.indexOf(k) < 0) continue;
-    try { n.click(); return 'CLICKED'; } catch (e) {}
+    try {
+      var ev = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
+      n.dispatchEvent(ev);
+      return 'CLICKED';
+    } catch (e) {}
   }
   return 'NOT_FOUND';
 })(__KEY__)
@@ -181,7 +252,7 @@ class PortalService {
       timeout: const Duration(seconds: 30),
       action: (InAppWebViewController controller) async {
         await Future<void>.delayed(const Duration(milliseconds: 700));
-        return _readState(controller);
+        return readState(controller);
       },
     );
   }
@@ -192,93 +263,34 @@ class PortalService {
     return !state.isLoginPage;
   }
 
-  Future<PortalLoginResult> login(String username, String password) async {
-    final PortalLoginResult? result = await runHeadlessPage<PortalLoginResult>(
-      url: portalUrl,
-      timeout: const Duration(seconds: 60),
-      action: (InAppWebViewController controller) async {
-        final PortalPageState? initial = await _readState(controller);
-        if (initial == null) {
-          return const PortalLoginResult(
-            PortalLoginOutcome.failed,
-            message: '无法读取登录页面',
-          );
-        }
-        if (!initial.isLoginPage) {
-          return const PortalLoginResult(PortalLoginOutcome.success);
-        }
-        if (initial.hasCaptcha) {
-          return const PortalLoginResult(
-            PortalLoginOutcome.needCaptcha,
-            message: '该账号需要输入验证码',
-          );
-        }
-
-        final String fillJs = _fillJs.replaceFirst(
-          '__ARGS__',
-          '${jsonEncode(username)}, ${jsonEncode(password)}',
-        );
-        final String? submitted = await _evalString(controller, fillJs);
-        if (submitted != 'SUBMITTED_BTN' && submitted != 'SUBMITTED_FORM') {
-          return PortalLoginResult(
-            PortalLoginOutcome.needManual,
-            message: '没有找到登录表单（$submitted）',
-          );
-        }
-
-        for (int i = 0; i < 24; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 800));
-          final PortalPageState? state = await _readState(controller);
-          if (state == null) continue;
-          if (!state.isLoginPage) {
-            return const PortalLoginResult(PortalLoginOutcome.success);
-          }
-          if (state.hasCaptcha && i >= 2) {
-            return const PortalLoginResult(
-              PortalLoginOutcome.needCaptcha,
-              message: '学校要求输入验证码',
-            );
-          }
-        }
-        return const PortalLoginResult(
-          PortalLoginOutcome.needManual,
-          message: '登录没有完成，请在应用内网页登录',
-        );
-      },
-    );
-
-    return result ??
-        const PortalLoginResult(
-          PortalLoginOutcome.failed,
-          message: '无法访问信息门户，请检查网络',
-        );
-  }
-
   /// 在门户首页里找到某个应用（如「教务系统」）的真实地址。
   /// 校外访问时这个地址是 WebVPN 生成的，无法写死，只能从门户页面里取。
   Future<String?> resolveAppUrl(String keyword) async {
     return runHeadlessPage<String>(
       url: portalUrl,
-      timeout: const Duration(seconds: 45),
+      timeout: const Duration(seconds: 50),
       action: (InAppWebViewController controller) async {
-        for (int attempt = 0; attempt < 3; attempt++) {
-          await Future<void>.delayed(const Duration(milliseconds: 1200));
-          final String? linksJson = await _evalString(
-            controller,
-            _appLinkJs.replaceFirst('__KEY__', jsonEncode(keyword)),
+        for (int attempt = 0; attempt < 4; attempt++) {
+          await Future<void>.delayed(const Duration(milliseconds: 1800));
+          await controller.evaluateJavascript(
+            source: 'window.scrollTo(0, document.body.scrollHeight);',
           );
-          final String? direct = _pickUrl(linksJson);
+          final String? linksJson = await evalString(
+            controller,
+            appLinkJs.replaceFirst('__KEY__', jsonEncode(keyword)),
+          );
+          final String? direct = pickUrl(linksJson);
           if (direct != null) return direct;
 
           final String clickJs =
-              _clickAppJs.replaceFirst('__KEY__', jsonEncode(keyword));
-          final String? clicked = await _evalString(controller, clickJs);
+              clickAppJs.replaceFirst('__KEY__', jsonEncode(keyword));
+          final String? clicked = await evalString(controller, clickJs);
           if (clicked == 'CLICKED') {
-            for (int i = 0; i < 15; i++) {
+            for (int i = 0; i < 18; i++) {
               await Future<void>.delayed(const Duration(milliseconds: 700));
               final WebUri? current = await controller.getUrl();
               final String url = current?.toString() ?? '';
-              if (url.isNotEmpty && !_isPortalHome(url)) return url;
+              if (url.isNotEmpty && !isPortalHome(url)) return url;
             }
           }
         }
@@ -287,7 +299,7 @@ class PortalService {
     );
   }
 
-  String? _pickUrl(String? linksJson) {
+  static String? pickUrl(String? linksJson) {
     if (linksJson == null || linksJson.isEmpty) return null;
     try {
       final dynamic decoded = jsonDecode(linksJson);
@@ -296,7 +308,7 @@ class PortalService {
       for (final dynamic item in decoded) {
         if (item is Map) {
           final String href = (item['h'] ?? '').toString();
-          if (!href.startsWith('http') || _isPortalHome(href)) continue;
+          if (!href.startsWith('http') || isPortalHome(href)) continue;
           final String lower = href.toLowerCase();
           if (lower.contains('jwglxt') ||
               lower.contains('webvpn') ||
@@ -313,7 +325,7 @@ class PortalService {
     return null;
   }
 
-  bool _isPortalHome(String url) {
+  static bool isPortalHome(String url) {
     final Uri? uri = Uri.tryParse(url);
     if (uri == null) return true;
     final String host = uri.host.toLowerCase();
@@ -325,8 +337,10 @@ class PortalService {
         uri.path.startsWith('/index');
   }
 
-  Future<PortalPageState?> _readState(InAppWebViewController controller) async {
-    final String? raw = await _evalString(controller, _stateJs);
+  static Future<PortalPageState?> readState(
+    InAppWebViewController controller,
+  ) async {
+    final String? raw = await evalString(controller, stateJs);
     if (raw == null || raw.isEmpty || raw == 'null') return null;
     try {
       final dynamic decoded = jsonDecode(raw);
@@ -342,7 +356,7 @@ class PortalService {
     return null;
   }
 
-  Future<String?> _evalString(
+  static Future<String?> evalString(
     InAppWebViewController controller,
     String source,
   ) async {
@@ -353,6 +367,132 @@ class PortalService {
       return jsonEncode(result);
     } catch (_) {
       return null;
+    }
+  }
+}
+
+/// 一次挂在后台的登录会话：保留页面状态，才能显示并刷新验证码。
+class PortalLoginSession {
+  HeadlessInAppWebView? _headless;
+  InAppWebViewController? _controller;
+
+  bool get isReady => _controller != null;
+
+  Future<bool> start({String url = PortalService.portalUrl}) async {
+    await dispose();
+
+    final Completer<void> loaded = Completer<void>();
+    final HeadlessInAppWebView headless = HeadlessInAppWebView(
+      initialSize: const Size(390, 844),
+      initialUrlRequest: URLRequest(url: WebUri(url)),
+      initialSettings: headlessWebSettings(),
+      onWebViewCreated: (InAppWebViewController controller) {
+        _controller = controller;
+      },
+      onLoadStop: (InAppWebViewController controller, WebUri? currentUrl) {
+        if (!loaded.isCompleted) loaded.complete();
+      },
+      onReceivedError: (
+        InAppWebViewController controller,
+        WebResourceRequest request,
+        WebResourceError error,
+      ) {
+        if (request.isForMainFrame == true && !loaded.isCompleted) {
+          loaded.complete();
+        }
+      },
+    );
+    _headless = headless;
+
+    try {
+      await headless.run();
+      await loaded.future.timeout(const Duration(seconds: 40));
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      return _controller != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<PortalPageState?> readState() async {
+    final InAppWebViewController? controller = _controller;
+    if (controller == null) return null;
+    return PortalService.readState(controller);
+  }
+
+  Future<Uint8List?> captchaBytes() async {
+    final InAppWebViewController? controller = _controller;
+    if (controller == null) return null;
+    final String? raw = await PortalService.evalString(
+      controller,
+      PortalService.captchaJs,
+    );
+    if (raw == null || !raw.startsWith('data:image')) return null;
+    final int comma = raw.indexOf(',');
+    if (comma < 0) return null;
+    try {
+      return base64Decode(raw.substring(comma + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Uint8List?> refreshCaptcha() async {
+    final InAppWebViewController? controller = _controller;
+    if (controller == null) return null;
+    await PortalService.evalString(controller, PortalService.refreshCaptchaJs);
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    return captchaBytes();
+  }
+
+  Future<PortalLoginOutcome> submit({
+    required String username,
+    required String password,
+    String? captcha,
+  }) async {
+    final InAppWebViewController? controller = _controller;
+    if (controller == null) return PortalLoginOutcome.failed;
+
+    final PortalPageState? state = await readState();
+    if (state != null && !state.isLoginPage) {
+      await CookieService.flush();
+      return PortalLoginOutcome.success;
+    }
+
+    final String fillJs = PortalService.fillJs.replaceFirst(
+      '__ARGS__',
+      '${jsonEncode(username)}, ${jsonEncode(password)}, ${jsonEncode(captcha ?? '')}',
+    );
+    final String? submitted =
+        await PortalService.evalString(controller, fillJs);
+    if (submitted != 'SUBMITTED_BTN' && submitted != 'SUBMITTED_FORM') {
+      return PortalLoginOutcome.needManual;
+    }
+
+    for (int i = 0; i < 25; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final PortalPageState? current = await readState();
+      if (current == null) continue;
+      if (!current.isLoginPage) {
+        await CookieService.flush();
+        return PortalLoginOutcome.success;
+      }
+      if (current.hasCaptcha && i >= 2) {
+        return PortalLoginOutcome.needCaptcha;
+      }
+    }
+    return PortalLoginOutcome.needManual;
+  }
+
+  Future<void> dispose() async {
+    final HeadlessInAppWebView? headless = _headless;
+    _headless = null;
+    _controller = null;
+    if (headless == null) return;
+    try {
+      await headless.dispose();
+    } catch (_) {
+      // ignore
     }
   }
 }

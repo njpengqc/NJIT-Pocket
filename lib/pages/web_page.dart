@@ -329,11 +329,9 @@ class _WebPageState extends State<WebPage> {
         appBar: AppBar(
           titleSpacing: 0,
           leading: IconButton(
-            tooltip: '返回',
-            onPressed: _handleBack,
-            icon: Icon(
-              _canGoBack ? Icons.arrow_back_rounded : Icons.close_rounded,
-            ),
+            tooltip: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded),
           ),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -367,6 +365,12 @@ class _WebPageState extends State<WebPage> {
                 )
               : null,
           actions: <Widget>[
+            if (_canGoBack)
+              IconButton(
+                tooltip: '返回上一页',
+                onPressed: _handleBack,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
             PopupMenuButton<String>(
               tooltip: '更多',
               onSelected: _onMenuSelected,

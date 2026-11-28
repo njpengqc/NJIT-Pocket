@@ -1,18 +1,27 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/cookie_service.dart';
+import '../services/credential_store.dart';
 import '../services/portal_service.dart';
 
 enum AuthStatus { unknown, loggedOut, loggedIn, working }
 
-/// 信息门户登录状态。密码只在登录时使用一次，不会被保存。
+/// 信息门户登录状态。
+///
+/// 登录分两步：先启动一个后台会话读取学校登录页（顺带取验证码），
+/// 再由用户确认后提交。密码可保存在系统安全存储里，用于下次自动登录。
 class AuthController extends ChangeNotifier {
   static const String _userKey = 'portal_username';
 
   AuthStatus _status = AuthStatus.unknown;
   String? _username;
   String? _message;
+  Uint8List? _captcha;
+  bool _busy = false;
+  PortalLoginSession? _session;
   bool _disposed = false;
 
   AuthStatus get status => _status;
@@ -21,9 +30,11 @@ class AuthController extends ChangeNotifier {
 
   String? get message => _message;
 
+  Uint8List? get captchaImage => _captcha;
+
   bool get isLoggedIn => _status == AuthStatus.loggedIn;
 
-  bool get isBusy => _status == AuthStatus.working;
+  bool get isBusy => _busy;
 
   Future<void> load() async {
     try {
@@ -32,48 +43,145 @@ class AuthController extends ChangeNotifier {
     } catch (_) {
       // ignore
     }
+    final SavedCredential? saved = await CredentialStore.read();
+    if (saved != null) _username = saved.username;
     _notify();
   }
 
-  Future<bool> checkSession() async {
-    _status = AuthStatus.working;
-    _message = null;
-    _notify();
+  /// 启动时调用：Cookie 还有效就恢复登录，否则用已保存的密码自动登录一次。
+  Future<void> ensureSession() async {
+    if (_status == AuthStatus.loggedIn) return;
 
+    final bool alive = await PortalService.instance.isLoggedIn();
+    if (alive) {
+      _status = AuthStatus.loggedIn;
+      _notify();
+      return;
+    }
+
+    final SavedCredential? saved = await CredentialStore.read();
+    if (saved == null) {
+      _status = AuthStatus.loggedOut;
+      _notify();
+      return;
+    }
+
+    final PortalLoginOutcome outcome = await login(
+      saved.username,
+      saved.password,
+      remember: true,
+    );
+    if (outcome != PortalLoginOutcome.success) {
+      await _session?.dispose();
+      _session = null;
+      _captcha = null;
+      _status = AuthStatus.loggedOut;
+      _message = outcome == PortalLoginOutcome.needCaptcha
+          ? '需要验证码，请手动登录一次'
+          : '自动登录失败，请手动登录';
+      _notify();
+    }
+  }
+
+  Future<bool> checkSession() async {
+    _busy = true;
+    _notify();
     final bool ok = await PortalService.instance.isLoggedIn();
+    if (ok) {
+      await _session?.dispose();
+      _session = null;
+      _captcha = null;
+    }
     _status = ok ? AuthStatus.loggedIn : AuthStatus.loggedOut;
-    _message = ok ? null : '未登录信息门户';
+    _busy = false;
     _notify();
     return ok;
   }
 
-  Future<PortalLoginOutcome> login(String username, String password) async {
-    _status = AuthStatus.working;
+  /// [captcha] 为空时先取验证码；有验证码时直接提交。
+  Future<PortalLoginOutcome> login(
+    String username,
+    String password, {
+    String? captcha,
+    bool remember = true,
+  }) async {
+    if (_busy) return PortalLoginOutcome.needManual;
+
+    _busy = true;
     _message = null;
     _notify();
 
-    final PortalLoginResult result =
-        await PortalService.instance.login(username, password);
+    try {
+      if (_session == null || !_session!.isReady) {
+        await _session?.dispose();
+        final PortalLoginSession session = PortalLoginSession();
+        _session = session;
 
-    switch (result.outcome) {
-      case PortalLoginOutcome.success:
-        _status = AuthStatus.loggedIn;
-        _username = username;
-        _message = null;
-        await _persistUsername(username);
-        break;
-      case PortalLoginOutcome.needCaptcha:
-      case PortalLoginOutcome.needManual:
-        _status = AuthStatus.loggedOut;
-        _message = result.message;
-        break;
-      case PortalLoginOutcome.failed:
-        _status = AuthStatus.loggedOut;
-        _message = result.message ?? '登录失败，请稍后重试';
-        break;
+        final bool started = await session.start();
+        if (!started) {
+          _status = AuthStatus.loggedOut;
+          _message = '无法打开信息门户，请检查网络';
+          return PortalLoginOutcome.failed;
+        }
+
+        final PortalPageState? state = await session.readState();
+        if (state != null && !state.isLoginPage) {
+          await _completeSuccess(username, password, remember);
+          return PortalLoginOutcome.success;
+        }
+
+        final Uint8List? bytes = await session.captchaBytes();
+        _captcha = bytes;
+        if (bytes != null && (captcha == null || captcha.isEmpty)) {
+          _status = AuthStatus.loggedOut;
+          _message = '请输入验证码';
+          return PortalLoginOutcome.needCaptcha;
+        }
+      }
+
+      final PortalLoginOutcome outcome = await _session!.submit(
+        username: username,
+        password: password,
+        captcha: captcha,
+      );
+
+      switch (outcome) {
+        case PortalLoginOutcome.success:
+          await _completeSuccess(username, password, remember);
+          break;
+        case PortalLoginOutcome.needCaptcha:
+          _captcha = await _session!.captchaBytes();
+          _status = AuthStatus.loggedOut;
+          _message = '登录未成功，请检查账号密码或重新输入验证码';
+          break;
+        case PortalLoginOutcome.needManual:
+          _status = AuthStatus.loggedOut;
+          _message = '登录没有完成，请检查账号密码或改用网页登录';
+          break;
+        case PortalLoginOutcome.failed:
+          _status = AuthStatus.loggedOut;
+          _message = '登录失败，请稍后重试';
+          break;
+      }
+      return outcome;
+    } finally {
+      _busy = false;
+      _notify();
     }
+  }
+
+  Future<Uint8List?> refreshCaptcha() async {
+    final Uint8List? bytes = await _session?.refreshCaptcha();
+    _captcha = bytes;
     _notify();
-    return result.outcome;
+    return bytes;
+  }
+
+  Future<void> saveCredential(String username, String password) async {
+    _username = username;
+    await CredentialStore.save(username, password);
+    await _persistUsername(username);
+    _notify();
   }
 
   /// 用户在应用内网页里手动完成登录后调用。
@@ -87,11 +195,40 @@ class AuthController extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> cancelLogin() async {
+    await _session?.dispose();
+    _session = null;
+    _captcha = null;
+    if (!isLoggedIn) _status = AuthStatus.loggedOut;
+    _notify();
+  }
+
   Future<void> logout() async {
+    await _session?.dispose();
+    _session = null;
+    _captcha = null;
     await CookieService.clearLoginData();
+    await CredentialStore.clear();
     _status = AuthStatus.loggedOut;
+    _username = null;
     _message = '已退出登录';
     _notify();
+  }
+
+  Future<void> _completeSuccess(
+    String username,
+    String password,
+    bool remember,
+  ) async {
+    await CookieService.flush();
+    await _session?.dispose();
+    _session = null;
+    _captcha = null;
+    _status = AuthStatus.loggedIn;
+    _username = username;
+    _message = null;
+    if (remember) await CredentialStore.save(username, password);
+    await _persistUsername(username);
   }
 
   Future<void> _persistUsername(String username) async {
@@ -110,6 +247,7 @@ class AuthController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _session?.dispose();
     super.dispose();
   }
 }

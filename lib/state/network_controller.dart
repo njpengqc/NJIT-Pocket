@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/cookie_service.dart';
+
 /// 当前所处的网络环境。
 enum CampusNetwork {
   checking,
@@ -52,10 +54,13 @@ class NetworkController extends ChangeNotifier {
     'jwjxnew.njit.edu.cn',
   ];
   static const String _extranetProbe = 'https://ehallsdp.njit.edu.cn';
+  static const String _jwglProbe =
+      'http://jwjxnew.njit.edu.cn/jwglxt/xtgl/login_slogin.html';
 
   CampusNetwork _status = CampusNetwork.checking;
   NetworkPreference _preference = NetworkPreference.auto;
   String? _detail;
+  bool _vpnActive = false;
   DateTime? _checkedAt;
   bool _disposed = false;
 
@@ -68,6 +73,8 @@ class NetworkController extends ChangeNotifier {
   String? get detail => _detail;
 
   DateTime? get checkedAt => _checkedAt;
+
+  bool get isVpnActive => _vpnActive;
 
   /// 是否处于校园网环境（决定加载内网还是外网地址）。
   bool get onCampus => _status == CampusNetwork.intranet;
@@ -125,8 +132,18 @@ class NetworkController extends ChangeNotifier {
       }
     }
 
+    // 通过 VPN 连接校园网时，DNS 不一定返回私有地址，
+    // 改为直接探测只在校园网内可达的教务地址。
+    _vpnActive = await CookieService.isVpnActive();
+    if (_vpnActive && await _reachable(_jwglProbe)) {
+      _detail = '检测到 VPN，且教务内网地址可达';
+      return CampusNetwork.intranet;
+    }
+
     if (await _reachable(_extranetProbe)) {
-      _detail = '内网域名不可用，使用外网门户 ehallsdp.njit.edu.cn';
+      _detail = _vpnActive
+          ? 'VPN 已连接，但未检测到校园内网，使用外网门户'
+          : '未检测到校园内网，使用外网门户 ehallsdp.njit.edu.cn';
       return CampusNetwork.extranet;
     }
 

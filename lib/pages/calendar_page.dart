@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
 
 import '../data/sites.dart';
 import '../models/site.dart';
@@ -25,6 +26,7 @@ class _CalendarPageState extends State<CalendarPage> {
   List<String> _images = <String>[];
   int _page = 0;
   int _loadToken = 0;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -92,6 +94,57 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
+  Future<void> _saveCurrent() async {
+    if (_images.isEmpty) return;
+    final int index = _page < 0
+        ? 0
+        : (_page >= _images.length ? _images.length - 1 : _page);
+    await _saveImages(<String>[_images[index]]);
+  }
+
+  Future<void> _saveAll() async {
+    if (_images.isEmpty) return;
+    await _saveImages(_images);
+  }
+
+  Future<void> _saveImages(List<String> urls) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+
+    bool allowed = await Gal.hasAccess();
+    if (!allowed) allowed = await Gal.requestAccess();
+    if (!allowed) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _toast('没有相册写入权限，请在系统设置中允许');
+      return;
+    }
+
+    int saved = 0;
+    for (final String url in urls) {
+      final bytes = await CalendarService.instance.downloadImage(url);
+      if (bytes == null) continue;
+      try {
+        await Gal.putImageBytes(
+          bytes,
+          name: 'njit-pocket-calendar-${DateTime.now().millisecondsSinceEpoch}',
+        );
+        saved++;
+      } catch (_) {
+        // 单张失败不影响其余图片。
+      }
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    _toast(saved > 0 ? '已保存 $saved 张到相册' : '保存失败，请检查网络后重试');
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -119,6 +172,41 @@ class _CalendarPageState extends State<CalendarPage> {
           ],
         ),
         actions: <Widget>[
+          if (_saving)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Center(
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+          if (_images.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: '保存',
+              enabled: !_saving,
+              icon: const Icon(Icons.download_rounded, size: 20),
+              onSelected: (String value) {
+                if (value == 'current') {
+                  _saveCurrent();
+                } else if (value == 'all') {
+                  _saveAll();
+                }
+              },
+              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                const PopupMenuItem<String>(
+                  value: 'current',
+                  child: Text('保存当前图片到相册'),
+                ),
+                if (_images.length > 1)
+                  const PopupMenuItem<String>(
+                    value: 'all',
+                    child: Text('保存全部图片到相册'),
+                  ),
+              ],
+            ),
           IconButton(
             tooltip: '刷新',
             onPressed: _loadingEntries

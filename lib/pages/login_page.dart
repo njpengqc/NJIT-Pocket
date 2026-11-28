@@ -3,14 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../data/sites.dart';
 import '../models/site.dart';
+import '../services/credential_store.dart';
 import '../services/portal_service.dart';
 import '../state/auth_controller.dart';
 import '../theme/app_theme.dart';
 import 'web_page.dart';
 
-/// 原生登录页：输入学号 / 密码后，由 App 在后台把这些信息填进学校
-/// 统一身份认证页面并提交，登录态落在共享的 Cookie 里。
-/// 遇到验证码等无法自动完成的情况，会引导到应用内网页登录。
+/// 原生登录页：输入学号 / 密码（必要时加验证码），由 App 在后台把凭据
+/// 填进学校统一身份认证页面并提交。密码可保存到系统安全存储，下次自动登录。
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -20,45 +20,75 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  late final TextEditingController _userController;
+  final TextEditingController _userController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _captchaController = TextEditingController();
 
-  bool _submitting = false;
+  late final AuthController _auth;
+  bool _busy = false;
+  bool _loadingCreds = true;
   bool _obscure = true;
+  bool _remember = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _userController = TextEditingController(
-      text: context.read<AuthController>().username ?? '',
-    );
+    _auth = context.read<AuthController>();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    final SavedCredential? saved = await CredentialStore.read();
+    if (!mounted) return;
+    setState(() {
+      if (saved != null) {
+        _userController.text = saved.username;
+        _passwordController.text = saved.password;
+        _remember = true;
+      } else {
+        _userController.text = _auth.username ?? '';
+        _remember = false;
+      }
+      _loadingCreds = false;
+    });
   }
 
   @override
   void dispose() {
+    if (!_auth.isLoggedIn) {
+      _auth.cancelLogin();
+    }
     _userController.dispose();
     _passwordController.dispose();
+    _captchaController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_busy || _auth.isBusy) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    FocusScope.of(context).unfocus();
 
+    final String captcha = _captchaController.text.trim();
+    if (_auth.captchaImage != null && captcha.isEmpty) {
+      setState(() => _error = '请输入验证码');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
-      _submitting = true;
+      _busy = true;
       _error = null;
     });
 
-    final AuthController auth = context.read<AuthController>();
-    final PortalLoginOutcome outcome = await auth.login(
+    final PortalLoginOutcome outcome = await _auth.login(
       _userController.text.trim(),
       _passwordController.text,
+      captcha: captcha.isEmpty ? null : captcha,
+      remember: _remember,
     );
     if (!mounted) return;
-    setState(() => _submitting = false);
+    setState(() => _busy = false);
 
     switch (outcome) {
       case PortalLoginOutcome.success:
@@ -68,12 +98,24 @@ class _LoginPageState extends State<LoginPage> {
         Navigator.of(context).pop(true);
         break;
       case PortalLoginOutcome.needCaptcha:
+        _captchaController.clear();
+        setState(() => _error = _auth.message ?? '请输入验证码');
+        break;
       case PortalLoginOutcome.needManual:
-        await _showWebFallback(auth.message ?? '需要在网页中完成验证');
+        await _showWebFallback(_auth.message ?? '需要在网页中完成验证');
         break;
       case PortalLoginOutcome.failed:
-        setState(() => _error = auth.message ?? '登录失败，请稍后重试');
+        setState(() => _error = _auth.message ?? '登录失败，请稍后重试');
         break;
+    }
+  }
+
+  Future<void> _refreshCaptcha() async {
+    setState(() => _error = null);
+    final bool ok = await _auth.refreshCaptcha() != null;
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _error = '验证码刷新失败，可以改用网页登录');
     }
   }
 
@@ -83,8 +125,7 @@ class _LoginPageState extends State<LoginPage> {
       builder: (BuildContext dialogContext) => AlertDialog(
         title: const Text('需要在学校页面继续'),
         content: Text(
-          '$reason\n\n学校登录页可能要求输入验证码或确认安全提示，'
-          '这一步可以在 App 内的网页登录里完成，登录后其余页面都不再需要网页。',
+          '$reason\n\n可以改用 App 内的网页登录完成这一步，登录后其余页面都不再需要网页。',
           style: const TextStyle(height: 1.5),
         ),
         actions: <Widget>[
@@ -103,9 +144,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _openWebLogin() async {
-    final AuthController auth = context.read<AuthController>();
     final Site portal = Sites.byId('ehall')!;
-
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => WebPage(
@@ -116,15 +155,19 @@ class _LoginPageState extends State<LoginPage> {
     );
     if (!mounted) return;
 
-    setState(() => _submitting = true);
-    final bool ok = await auth.checkSession();
+    setState(() => _busy = true);
+    final bool ok = await _auth.checkSession();
     if (!mounted) return;
-    setState(() => _submitting = false);
+    setState(() => _busy = false);
 
     if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('登录成功')),
-      );
+      if (_remember) {
+        await _auth.saveCredential(
+          _userController.text.trim(),
+          _passwordController.text,
+        );
+      }
+      if (!mounted) return;
       Navigator.of(context).pop(true);
     } else {
       setState(() => _error = '仍未检测到登录状态，请确认已完成登录后重试');
@@ -135,7 +178,8 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AuthController auth = context.watch<AuthController>();
-    final bool busy = _submitting || auth.isBusy;
+    final bool busy = _busy || auth.isBusy;
+    final bool hasCaptcha = auth.captchaImage != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -149,38 +193,52 @@ class _LoginPageState extends State<LoginPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
           children: <Widget>[
-            const SizedBox(height: 12),
-            Container(
-              width: 58,
-              height: 58,
-              decoration: BoxDecoration(
-                gradient: AppTheme.headerGradient,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: const Icon(
-                Icons.person_rounded,
-                color: Colors.white,
-                size: 30,
-              ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.headerGradient,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(
+                    Icons.person_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '学校统一身份认证',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '登录后门户、教务等入口都会复用这次登录',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              '使用学校统一身份认证登录',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+            const SizedBox(height: 24),
+            if (_loadingCreds)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: LinearProgressIndicator(minHeight: 2),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '登录后，信息门户、教务系统等入口都会复用这次登录状态。'
-              '账号密码只用于登录，App 不会保存密码。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                height: 1.6,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 26),
             TextFormField(
               controller: _userController,
               keyboardType: TextInputType.text,
@@ -221,8 +279,86 @@ class _LoginPageState extends State<LoginPage> {
                 return null;
               },
             ),
-            if (_error != null) ...<Widget>[
+            if (hasCaptcha) ...<Widget>[
               const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: _captchaController,
+                      keyboardType: TextInputType.text,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: _decoration(
+                        context,
+                        '验证码',
+                        Icons.verified_outlined,
+                      ),
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    children: <Widget>[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: busy ? null : _refreshCaptcha,
+                        child: Container(
+                          width: 108,
+                          height: 50,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppTheme.borderColor(context),
+                            ),
+                          ),
+                          child: Image.memory(
+                            auth.captchaImage!,
+                            width: 100,
+                            height: 42,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '点击刷新',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: <Widget>[
+                Checkbox(
+                  value: _remember,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (bool? value) =>
+                      setState(() => _remember = value ?? false),
+                ),
+                Expanded(
+                  child: Text(
+                    '记住密码（保存在系统安全存储，下次自动登录）',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
@@ -252,7 +388,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
             SizedBox(
               height: 46,
               child: FilledButton(
@@ -266,7 +402,7 @@ class _LoginPageState extends State<LoginPage> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text('登录'),
+                    : Text(hasCaptcha ? '提交验证码并登录' : '登录'),
               ),
             ),
             const SizedBox(height: 8),
@@ -274,7 +410,7 @@ class _LoginPageState extends State<LoginPage> {
               onPressed: busy ? null : _openWebLogin,
               child: const Text('使用应用内网页登录'),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -293,8 +429,8 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '首次登录可能需要输入验证码。遇到这种情况会引导你在'
-                      '应用内网页完成一次登录，之后仍可继续使用原生入口。',
+                      '密码只会填入学校统一身份认证页面，App 不会上传到其他服务器。'
+                      '不勾选「记住密码」时，密码只用于本次登录。',
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 11.5,
                         height: 1.5,
