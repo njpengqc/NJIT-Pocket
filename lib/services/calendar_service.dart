@@ -186,12 +186,13 @@ class CalendarService {
       if (!looksRelevant) continue;
 
       year ??= currentAcademicStart();
+      final int startYear = year;
       if (seen.add(url)) {
         entries.add(
           CalendarEntry(
             title: title,
             url: url,
-            startYear: year,
+            startYear: startYear,
           ),
         );
       }
