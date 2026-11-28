@@ -1,0 +1,55 @@
+name: iOS Build (unsigned)
+
+# iOS 工程由 Flutter 模板生成（仓库未提交 Xcode 工程），
+# 本工作流用于验证 lib/ 代码能在 iOS 上编译通过。
+# 真正上架需要 Apple 开发者账号与签名，步骤见 docs/跨端适配.md。
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build-ios:
+    name: Build iOS (no codesign)
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.5"
+          channel: stable
+          cache: true
+
+      - name: Scaffold iOS project
+        run: |
+          flutter create --no-pub --platforms=ios --org cn.edu.njit --project-name njit_pocket "$RUNNER_TEMP/scaffold"
+          if [ ! -d ios ]; then
+            cp -R "$RUNNER_TEMP/scaffold/ios" ios
+          fi
+
+      # 校内部分站点仍是 http，需要 ATS 例外，否则 iOS 上会白屏。
+      - name: Allow cleartext traffic for campus sites
+        run: |
+          PLIST=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS
+        run: flutter build ios --release --no-codesign
+
+      - name: Upload Runner.app
+        uses: actions/upload-artifact@v4
+        with:
+          name: njit-pocket-ios-unsigned
+          path: build/ios/iphoneos/Runner.app
+          if-no-files-found: warn
+          retention-days: 14

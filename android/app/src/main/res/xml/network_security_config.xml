@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 校园站点仍有 http 页面（如 ehall 校内门户），因此允许明文流量。
+     若学校启用了自签名证书，可在此加入 <certificates src="user" /> 并安装对应根证书。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

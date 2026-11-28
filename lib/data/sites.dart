@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+
+import '../models/site.dart';
+
+/// 所有入口均来自 `常用网址.txt`，如学校调整域名只需改这里。
+class Sites {
+  const Sites._();
+
+  static const List<Site> all = <Site>[
+    Site(
+      id: 'ehall',
+      name: '信息门户',
+      summary: '课表、成绩、缴费、办事大厅总入口',
+      category: SiteCategory.study,
+      icon: Icons.dashboard_rounded,
+      colors: <Color>[Color(0xFF1B4B8A), Color(0xFF2F7BD6)],
+      url: 'https://ehallsdp.njit.edu.cn',
+      intranetUrl: 'http://ehall.njit.edu.cn',
+      extranetUrl: 'https://ehallsdp.njit.edu.cn',
+      note: '校内网自动使用 ehall.njit.edu.cn，校外自动切换到 ehallsdp.njit.edu.cn。',
+    ),
+    Site(
+      id: 'jwgl',
+      name: '教务系统',
+      summary: '选课、成绩、考试与培养方案',
+      category: SiteCategory.study,
+      icon: Icons.assignment_rounded,
+      colors: <Color>[Color(0xFF0F5C6B), Color(0xFF17A2B8)],
+      url: 'http://jwjxnew.njit.edu.cn/jwglxt/xtgl/index_initMenu.html',
+      viaPortal: true,
+      note: '教务系统需要通过信息门户单点登录。若页面提示未登录，请先打开"信息门户"完成登录，再回到这里。',
+    ),
+    Site(
+      id: 'calendar',
+      name: '校历',
+      summary: '本学期教学周与放假安排',
+      category: SiteCategory.study,
+      icon: Icons.calendar_month_rounded,
+      colors: <Color>[Color(0xFF6D3E9C), Color(0xFFA56CC8)],
+      url: 'https://jwc.njit.edu.cn/jxrl/xxxl.htm',
+    ),
+    Site(
+      id: 'repair',
+      name: '智慧报修',
+      summary: '宿舍水电、家具、网络报修',
+      category: SiteCategory.life,
+      icon: Icons.handyman_rounded,
+      colors: <Color>[Color(0xFFB45309), Color(0xFFF59E0B)],
+      url: 'https://baoxiu.njit.edu.cn/mnjitrepair/index',
+    ),
+    Site(
+      id: 'ecard',
+      name: '校园一卡通',
+      summary: '余额、消费流水、线上充值',
+      category: SiteCategory.life,
+      icon: Icons.credit_card_rounded,
+      colors: <Color>[Color(0xFF0E7C66), Color(0xFF2BB673)],
+      url: 'https://ecardoffline.njit.edu.cn/home/openHomePage',
+      requiresWeChat: true,
+      note: '一卡通平台的授权只认微信 / 企业微信内置浏览器，普通浏览器打开会被拒绝。',
+    ),
+    Site(
+      id: 'message',
+      name: '消息中心',
+      summary: '学校通知、待办与消息提醒',
+      category: SiteCategory.life,
+      icon: Icons.notifications_active_rounded,
+      colors: <Color>[Color(0xFFB02A37), Color(0xFFE4576A)],
+      url: 'https://mess.njit.edu.cn/dist/',
+      requiresWeChat: true,
+      note: '消息中心依赖微信 / 企业微信的网页授权，请在微信中打开。',
+    ),
+    Site(
+      id: 'sports',
+      name: '体育场馆预约',
+      summary: '羽毛球、乒乓球等场地预约',
+      category: SiteCategory.life,
+      icon: Icons.sports_basketball_rounded,
+      colors: <Color>[Color(0xFF9D174D), Color(0xFFEC4899)],
+      url: 'https://booking.njit.edu.cn/sport/client/#/home',
+      requiresWeChat: true,
+      note: '预约系统登录时需要微信 / 企业微信授权，请先在微信中打开一次完成登录。',
+    ),
+  ];
+
+  static Site? byId(String? id) {
+    if (id == null) return null;
+    for (final site in all) {
+      if (site.id == id) return site;
+    }
+    return null;
+  }
+
+  static List<Site> byCategory(SiteCategory category) =>
+      all.where((site) => site.category == category).toList(growable: false);
+}
