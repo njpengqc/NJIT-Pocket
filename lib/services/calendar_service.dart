@@ -65,25 +65,57 @@ class CalendarService {
 
   static const String _imagesJs = r"""
 (function () {
-  var out = [];
-  var imgs = document.images;
-  for (var i = 0; i < imgs.length; i++) {
-    var img = imgs[i];
+  var scopes = [];
+  var selectors = [
+    '.v_news_content', '#vsb_content', '.wp_articlecontent', '.news_content',
+    '.article-content', '.article', '#content', '.content'
+  ];
+  for (var s = 0; s < selectors.length; s++) {
+    var nodes = document.querySelectorAll(selectors[s]);
+    for (var n = 0; n < nodes.length; n++) scopes.push(nodes[n]);
+  }
+
+  var source = [];
+  if (scopes.length) {
+    for (var i = 0; i < scopes.length; i++) {
+      var imgs = scopes[i].querySelectorAll('img');
+      for (var j = 0; j < imgs.length; j++) source.push(imgs[j]);
+    }
+  }
+  if (!source.length) {
+    for (var k = 0; k < document.images.length; k++) source.push(document.images[k]);
+  }
+
+  function usable(img) {
     var src = img.currentSrc || img.src || '';
-    if (!src) continue;
+    if (!src) return null;
     var w = img.naturalWidth || img.width || 0;
     var h = img.naturalHeight || img.height || 0;
-    if (w >= 320 && h >= 200) out.push(src);
+    // 校历是一整张大幅图片，用尺寸和比例把 logo、图标、按钮图筛掉。
+    if (w < 600 || h < 350) return null;
+    var ratio = w / h;
+    if (ratio < 0.35 || ratio > 3) return null;
+    var lower = src.toLowerCase();
+    if (/logo|icon|qrcode|avatar|banner|nav_|btn|arrow|weixin|wechat/.test(lower)) {
+      return null;
+    }
+    var link = img.closest ? img.closest('a') : null;
+    if (link && /\.(jpg|jpeg|png|webp)(\?|$)/i.test(link.href || '')) {
+      src = link.href;
+    }
+    return { src: src, area: w * h };
   }
-  var all = document.querySelectorAll('*');
-  var limit = Math.min(all.length, 4000);
-  for (var j = 0; j < limit; j++) {
-    var bg = '';
-    try { bg = window.getComputedStyle(all[j]).backgroundImage || ''; } catch (e) { bg = ''; }
-    var m = bg.match(/url\(["']?(.*?)["']?\)/);
-    if (m && m[1] && m[1].indexOf('data:') !== 0) out.push(m[1]);
+
+  var found = [];
+  var seen = {};
+  for (var p = 0; p < source.length; p++) {
+    var item = usable(source[p]);
+    if (!item || seen[item.src]) continue;
+    seen[item.src] = 1;
+    found.push(item);
   }
-  return JSON.stringify(out.filter(function (v, i, a) { return a.indexOf(v) === i; }));
+  found.sort(function (x, y) { return y.area - x.area; });
+  return JSON.stringify(found.slice(0, 8).map(function (x) { return x.src; }));
 })()
 """;
 

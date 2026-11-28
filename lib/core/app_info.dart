@@ -3,7 +3,8 @@ class AppInfo {
   const AppInfo._();
 
   static const String name = 'NJIT Pocket';
-  static const String version = '1.2.0';
+  static const String version = '1.0.1';
+  static const String channel = 'Test';
   static const String school = '南京工程学院';
   static const String slogan = '一站式校园入口';
 

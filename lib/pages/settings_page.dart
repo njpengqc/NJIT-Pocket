@@ -247,7 +247,7 @@ class SettingsPage extends StatelessWidget {
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('NJIT Pocket', style: TextStyle(fontSize: 14.5)),
                   subtitle: Text(
-                    'v${AppInfo.version} · 非官方客户端',
+                    'v${AppInfo.version} (${AppInfo.channel}) · 非官方客户端',
                     style: const TextStyle(fontSize: 11.5),
                   ),
                 ),
@@ -277,7 +277,7 @@ class SettingsPage extends StatelessWidget {
           const SizedBox(height: 24),
           Center(
             child: Text(
-              'Made for NJITers · 数据来自学校官方系统',
+              'NJIT Pocket · 数据来自学校官方系统',
               style: TextStyle(
                 fontSize: 10.5,
                 color: Theme.of(context)

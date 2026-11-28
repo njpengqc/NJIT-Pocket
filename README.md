@@ -1,6 +1,6 @@
 # NJIT Pocket
 
-> 南京工程学院一站式校园入口 · 非官方客户端
+> 南京工程学院一站式校园入口 · 非官方客户端 · 当前版本 **1.0.1 (Test)**
 
 把 `常用网址.txt` 里的 7 个常用站点收进一个 App：首页卡片直达，站内页面全部用内置浏览器打开，
 登录一次即可在不同系统间共享登录态；同时针对「校园内网 / 校外网络」「微信专属页面」做了自动处理。
@@ -112,6 +112,7 @@ lib/
   services/
     cookie_service.dart     Cookie / 登录数据清理 / 原生通道
     credential_store.dart   安全存储中的账号密码
+    gallery_service.dart    保存图片到相册
     launcher_service.dart   外部跳转与剪贴板
     headless_web.dart       无界面 WebView 通用封装
     portal_service.dart     门户登录会话（含验证码）、应用地址（WebVPN）解析

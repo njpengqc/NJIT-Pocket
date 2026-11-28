@@ -55,6 +55,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    if (site.id == 'repair') {
+      await _openPortalApp(site, '报修');
+      return;
+    }
+
     Navigator.of(context).push(
       _route(
         site.requiresWeChat
@@ -64,13 +69,14 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 教务系统：校内直连；校外先从信息门户里取回 WebVPN 生成的地址。
+  /// 校内直连；校外先从信息门户里取回 WebVPN 生成的地址。
   Future<void> _openJwgl(Site site) async {
     final NavigatorState navigator = Navigator.of(context);
     final NetworkController network = context.read<NetworkController>();
     final AuthController auth = context.read<AuthController>();
+    final bool onCampus = network.onCampus;
 
-    if (network.onCampus) {
+    if (onCampus) {
       navigator.push(_route(WebPage(site: site)));
       return;
     }
@@ -83,8 +89,57 @@ class _HomePageState extends State<HomePage> {
     }
 
     if (!mounted) return;
+    final ({String? url, bool cancelled}) result =
+        await _resolveWithDialog('教务');
+    if (!mounted || result.cancelled) return;
+
+    if (result.url == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('未能自动获取教务系统入口，已打开信息门户，请手动点击「教务系统」'),
+        ),
+      );
+    }
+
+    navigator.push(
+      _route(
+        WebPage(
+          site: site,
+          overrideUrl: result.url ?? PortalService.portalUrl,
+        ),
+      ),
+    );
+  }
+
+  /// 依赖信息门户登录态的系统（如智慧报修）：优先通过门户入口打开，
+  /// 取不到时退回原地址。
+  Future<void> _openPortalApp(Site site, String keyword) async {
+    final NavigatorState navigator = Navigator.of(context);
+    final AuthController auth = context.read<AuthController>();
+    final String fallback =
+        site.resolveUrl(onCampus: context.read<NetworkController>().onCampus);
+
+    if (!auth.isLoggedIn) {
+      navigator.push(_route(WebPage(site: site)));
+      return;
+    }
+
+    final ({String? url, bool cancelled}) result =
+        await _resolveWithDialog(keyword);
+    if (!mounted || result.cancelled) return;
+
+    navigator.push(
+      _route(WebPage(site: site, overrideUrl: result.url ?? fallback)),
+    );
+  }
+
+  /// 显示一个可取消的"正在获取入口"对话框；返回 null 表示用户取消。
+  Future<({String? url, bool cancelled})> _resolveWithDialog(
+    String keyword,
+  ) async {
     final BuildContext pageContext = context;
-    bool dialogOpen = true;
+    bool cancelled = false;
+
     showDialog<void>(
       context: pageContext,
       barrierDismissible: false,
@@ -99,39 +154,31 @@ class _HomePageState extends State<HomePage> {
                 child: CircularProgressIndicator(strokeWidth: 2.2),
               ),
               const SizedBox(width: 14),
-              const Expanded(child: Text('正在从信息门户获取教务系统地址…')),
+              Expanded(child: Text('正在获取$keyword入口…')),
             ],
           ),
-        ),
-      ),
-    ).whenComplete(() => dialogOpen = false);
-
-    String? resolved;
-    try {
-      resolved = await PortalService.instance.resolveAppUrl('教务');
-    } finally {
-      if (pageContext.mounted && dialogOpen) {
-        Navigator.of(pageContext, rootNavigator: true).pop();
-      }
-    }
-    if (!mounted) return;
-
-    if (resolved == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('没能自动定位教务入口，已打开信息门户，请点击「教务系统」'),
-        ),
-      );
-    }
-
-    navigator.push(
-      _route(
-        WebPage(
-          site: site,
-          overrideUrl: resolved ?? PortalService.portalUrl,
+          actions: <Widget>[
+            TextButton(
+              onPressed: () {
+                cancelled = true;
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('取消'),
+            ),
+          ],
         ),
       ),
     );
+
+    String? resolved;
+    try {
+      resolved = await PortalService.instance.resolveAppUrl(keyword);
+    } finally {
+      if (!cancelled && pageContext.mounted) {
+        Navigator.of(pageContext, rootNavigator: true).pop();
+      }
+    }
+    return (url: resolved, cancelled: cancelled);
   }
 
   PageRouteBuilder<void> _route(Widget page) {
@@ -685,6 +732,8 @@ class _AccountCard extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final AuthController auth = context.watch<AuthController>();
     final bool loggedIn = auth.isLoggedIn;
+    final bool checking = !loggedIn &&
+        (auth.status == AuthStatus.unknown || auth.status == AuthStatus.working);
     final Color accent = loggedIn
         ? const Color(0xFF0E7C66)
         : theme.colorScheme.primary;
@@ -696,65 +745,92 @@ class _AccountCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.borderColor(context)),
       ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: accent.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              loggedIn
-                  ? Icons.verified_user_rounded
-                  : Icons.person_outline_rounded,
-              size: 18,
-              color: accent,
-            ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  loggedIn ? '信息门户已登录' : '登录信息门户',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  loggedIn
-                      ? '${auth.username?.isNotEmpty == true ? auth.username : '账号'} · 教务等系统免二次登录'
-                      : '一次登录，门户与教务通用',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (loggedIn)
-            TextButton(
-              onPressed: () => context.read<AuthController>().logout(),
-              child: const Text('退出', style: TextStyle(fontSize: 12)),
-            )
-          else
-            FilledButton.tonal(
-              onPressed: onLogin,
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (Widget child, Animation<double> animation) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+        child: Row(
+          key: ValueKey<String>('${checking}_$loggedIn'),
+          children: <Widget>[
+            Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: accent.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text('登录', style: TextStyle(fontSize: 12.5)),
+              child: checking
+                  ? SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: accent,
+                      ),
+                    )
+                  : Icon(
+                      loggedIn
+                          ? Icons.verified_user_rounded
+                          : Icons.person_outline_rounded,
+                      size: 18,
+                      color: accent,
+                    ),
             ),
-        ],
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    checking
+                        ? '正在确认登录状态'
+                        : loggedIn
+                            ? '信息门户已登录'
+                            : '登录信息门户',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    checking
+                        ? '正在检查本地登录信息，请稍候'
+                        : loggedIn
+                            ? '${auth.username?.isNotEmpty == true ? auth.username : '账号'} · 门户与教务免二次登录'
+                            : '一次登录，门户与教务通用',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (checking)
+              const SizedBox(width: 12)
+            else if (loggedIn)
+              TextButton(
+                onPressed: () => context.read<AuthController>().logout(),
+                child: const Text('退出', style: TextStyle(fontSize: 12)),
+              )
+            else
+              FilledButton.tonal(
+                onPressed: onLogin,
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+                child: const Text('登录', style: TextStyle(fontSize: 12.5)),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -793,7 +869,7 @@ class _Footer extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          'v${AppInfo.version}',
+          'v${AppInfo.version} (${AppInfo.channel})',
           style: TextStyle(
             fontSize: 10,
             color: theme.colorScheme.onSurfaceVariant.withOpacity(0.55),
@@ -824,11 +900,11 @@ class _Footer extends StatelessWidget {
 String greetingForNow() {
   final int hour = DateTime.now().hour;
   if (hour < 6) return '夜深了，注意休息';
-  if (hour < 9) return '早上好，NJITer';
-  if (hour < 12) return '上午好，NJITer';
-  if (hour < 14) return '中午好，NJITer';
-  if (hour < 18) return '下午好，NJITer';
-  return '晚上好，NJITer';
+  if (hour < 9) return '早上好';
+  if (hour < 12) return '上午好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
 }
 
 /// 返回形如「11月28日 周五」的日期文案。

@@ -246,6 +246,18 @@ class PortalService {
 })(__KEY__)
 """;
 
+  static const String framesJs = r"""
+(function () {
+  var out = [];
+  var frames = document.querySelectorAll('iframe');
+  for (var i = 0; i < frames.length; i++) {
+    var src = frames[i].src || '';
+    if (src.indexOf('http') === 0 && out.indexOf(src) < 0) out.push(src);
+  }
+  return JSON.stringify(out);
+})()
+""";
+
   Future<PortalPageState?> probe() async {
     return runHeadlessPage<PortalPageState>(
       url: portalUrl,
@@ -286,17 +298,69 @@ class PortalService {
               clickAppJs.replaceFirst('__KEY__', jsonEncode(keyword));
           final String? clicked = await evalString(controller, clickJs);
           if (clicked == 'CLICKED') {
-            for (int i = 0; i < 18; i++) {
-              await Future<void>.delayed(const Duration(milliseconds: 700));
-              final WebUri? current = await controller.getUrl();
-              final String url = current?.toString() ?? '';
-              if (url.isNotEmpty && !isPortalHome(url)) return url;
+            final String? url = await _waitForNavigation(controller);
+            if (url != null) return url;
+          }
+
+          // 有些门户把应用中心放在 iframe 里，跨域无法直接读取，只能逐个进入。
+          if (attempt <= 1) {
+            final String? framesJson =
+                await evalString(controller, framesJs);
+            final List<String> frames = _decodeFrames(framesJson);
+            for (final String frame in frames.take(4)) {
+              if (!frame.startsWith('http')) continue;
+              try {
+                await controller.loadUrl(
+                  urlRequest: URLRequest(url: WebUri(frame)),
+                );
+              } catch (_) {
+                continue;
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 1600));
+              final String? frameLinks = await evalString(
+                controller,
+                appLinkJs.replaceFirst('__KEY__', jsonEncode(keyword)),
+              );
+              final String? frameDirect = pickUrl(frameLinks);
+              if (frameDirect != null) return frameDirect;
+
+              final String? frameClicked =
+                  await evalString(controller, clickJs);
+              if (frameClicked == 'CLICKED') {
+                final String? url = await _waitForNavigation(controller);
+                if (url != null) return url;
+              }
             }
           }
         }
         return null;
       },
     );
+  }
+
+  static Future<String?> _waitForNavigation(
+    InAppWebViewController controller,
+  ) async {
+    for (int i = 0; i < 18; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final WebUri? current = await controller.getUrl();
+      final String url = current?.toString() ?? '';
+      if (url.isNotEmpty && !isPortalHome(url)) return url;
+    }
+    return null;
+  }
+
+  static List<String> _decodeFrames(String? raw) {
+    if (raw == null || raw.isEmpty) return <String>[];
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.map((dynamic item) => item.toString()).toList();
+      }
+    } catch (_) {
+      // ignore
+    }
+    return <String>[];
   }
 
   static String? pickUrl(String? linksJson) {

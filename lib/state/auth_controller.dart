@@ -52,6 +52,9 @@ class AuthController extends ChangeNotifier {
   Future<void> ensureSession() async {
     if (_status == AuthStatus.loggedIn) return;
 
+    _status = AuthStatus.working;
+    _notify();
+
     final bool alive = await PortalService.instance.isLoggedIn();
     if (alive) {
       _status = AuthStatus.loggedIn;
@@ -168,7 +171,7 @@ class AuthController extends ChangeNotifier {
           break;
         case PortalLoginOutcome.needManual:
           _status = AuthStatus.loggedOut;
-          _message = '登录没有完成，请检查账号密码或改用网页登录';
+          _message = '登录未完成，请检查账号密码，或使用网页登录';
           break;
         case PortalLoginOutcome.failed:
           _status = AuthStatus.loggedOut;

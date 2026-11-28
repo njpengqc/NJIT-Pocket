@@ -167,7 +167,7 @@ class WeChatGuidePage extends StatelessWidget {
                     );
                   },
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  label: const Text('仍然尝试'),
+                  label: const Text('在应用内打开'),
                 ),
               ),
             ],
