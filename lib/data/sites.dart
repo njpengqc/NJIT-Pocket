@@ -74,6 +74,18 @@ class Sites {
       note: '消息中心依赖微信 / 企业微信的网页授权，请在微信中打开。',
     ),
     Site(
+      id: 'xxt',
+      name: '学习通通知',
+      summary: '待办与未读通知，手动刷新',
+      category: SiteCategory.life,
+      icon: Icons.notifications_none_rounded,
+      colors: <Color>[Color(0xFF1E88E5), Color(0xFF42A5F5)],
+      url: 'https://notice.chaoxing.com/pc/notice/myNotice',
+      kind: SiteKind.notice,
+      note: '只读取学习通通知，不提交作业、不参加考试。'
+          '数据保存在本地，仅在手动刷新时访问学习通，不会后台定时抓取。',
+    ),
+    Site(
       id: 'sports',
       name: '体育场馆预约',
       summary: '羽毛球、乒乓球等场地预约',

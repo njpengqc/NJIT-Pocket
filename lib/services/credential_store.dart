@@ -17,44 +17,47 @@ class CredentialStore {
   static const String _passKey = 'portal_password';
 
   static Future<SavedCredential?> read() async {
+    final String? username = await readValue(_userKey);
+    final String? password = await readValue(_passKey);
+    if (username == null || password == null || username.isEmpty) return null;
+    return SavedCredential(username: username, password: password);
+  }
+
+  static Future<void> save(String username, String password) async {
+    await writeValue(_userKey, username);
+    await writeValue(_passKey, password);
+  }
+
+  static Future<void> clear() async {
+    await deleteValue(_userKey);
+    await deleteValue(_passKey);
+  }
+
+  static Future<String?> readValue(String key) async {
     try {
-      final String? username =
-          await _channel.invokeMethod<String>('readSecret', <String, dynamic>{
-        'key': _userKey,
+      return await _channel.invokeMethod<String>('readSecret', <String, dynamic>{
+        'key': key,
       });
-      final String? password =
-          await _channel.invokeMethod<String>('readSecret', <String, dynamic>{
-        'key': _passKey,
-      });
-      if (username == null || password == null || username.isEmpty) return null;
-      return SavedCredential(username: username, password: password);
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> save(String username, String password) async {
+  static Future<void> writeValue(String key, String value) async {
     try {
       await _channel.invokeMethod<bool>('saveSecret', <String, dynamic>{
-        'key': _userKey,
-        'value': username,
-      });
-      await _channel.invokeMethod<bool>('saveSecret', <String, dynamic>{
-        'key': _passKey,
-        'value': password,
+        'key': key,
+        'value': value,
       });
     } catch (_) {
-      // 安全存储不可用时忽略，不影响本次登录。
+      // 安全存储不可用时忽略。
     }
   }
 
-  static Future<void> clear() async {
+  static Future<void> deleteValue(String key) async {
     try {
       await _channel.invokeMethod<bool>('deleteSecret', <String, dynamic>{
-        'key': _userKey,
-      });
-      await _channel.invokeMethod<bool>('deleteSecret', <String, dynamic>{
-        'key': _passKey,
+        'key': key,
       });
     } catch (_) {
       // ignore

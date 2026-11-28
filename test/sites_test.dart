@@ -40,10 +40,11 @@ void main() {
     expect(Sites.byId('calendar')!.requiresWeChat, isFalse);
   });
 
-  test('校历使用图片查看器，其余入口走内置浏览器', () {
+  test('校历使用图片查看器，学习通通知使用原生页面，其余入口走内置浏览器', () {
     expect(Sites.byId('calendar')!.kind, SiteKind.calendar);
+    expect(Sites.byId('xxt')!.kind, SiteKind.notice);
     for (final Site site in Sites.all) {
-      if (site.id == 'calendar') continue;
+      if (site.id == 'calendar' || site.id == 'xxt') continue;
       expect(site.kind, SiteKind.web, reason: '${site.id} 应为网页入口');
     }
   });

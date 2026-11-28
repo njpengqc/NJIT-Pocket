@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'app.dart';
 import 'state/auth_controller.dart';
+import 'state/chaoxing_controller.dart';
 import 'state/network_controller.dart';
 import 'state/settings_controller.dart';
 
@@ -19,12 +20,16 @@ Future<void> main() async {
   final AuthController auth = AuthController();
   await auth.load();
 
+  final ChaoxingController chaoxing = ChaoxingController();
+  await chaoxing.load();
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsController>.value(value: settings),
         ChangeNotifierProvider<NetworkController>.value(value: network),
         ChangeNotifierProvider<AuthController>.value(value: auth),
+        ChangeNotifierProvider<ChaoxingController>.value(value: chaoxing),
       ],
       child: const NjitPocketApp(),
     ),

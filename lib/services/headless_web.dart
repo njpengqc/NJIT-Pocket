@@ -5,7 +5,7 @@ import 'dart:ui' show Size;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// 无界面 WebView 的通用配置：用于读取登录页、抓取校历等后台任务。
-InAppWebViewSettings headlessWebSettings() {
+InAppWebViewSettings headlessWebSettings({bool multipleWindows = false}) {
   if (Platform.isAndroid) {
     return InAppWebViewSettings(
       javaScriptEnabled: true,
@@ -16,6 +16,8 @@ InAppWebViewSettings headlessWebSettings() {
       thirdPartyCookiesEnabled: true,
       useHybridComposition: true,
       mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+      supportMultipleWindows: multipleWindows,
+      javaScriptCanOpenWindowsAutomatically: true,
       transparentBackground: false,
     );
   }
@@ -25,6 +27,8 @@ InAppWebViewSettings headlessWebSettings() {
     databaseEnabled: true,
     useShouldOverrideUrlLoading: false,
     cacheEnabled: true,
+    supportMultipleWindows: multipleWindows,
+    javaScriptCanOpenWindowsAutomatically: true,
     transparentBackground: false,
   );
 }

@@ -89,7 +89,14 @@ WebView 里，由原生输入框把凭据填入学校统一身份认证页面并
 登录状态卡片、「继续访问」最近入口、浅色 / 深色 / 跟随系统三种主题，以及品牌图标、启动图。
 网页右上角提供关闭按钮，不需要一路返回到首页。
 
-### 8. 下载与外部跳转
+### 9. 学习通通知
+内置「学习通通知」入口：首次使用时输入学习通手机号 / 学号与密码（账号密码使用
+Android Keystore 加密保存），之后打开即可查看本地缓存的通知；只在**手动刷新**时访问
+学习通，不会后台定时抓取。刷新受冷静期限制（默认 5 分钟，可设为 1 / 5 / 15 / 30 分钟），
+超过 6 小时未更新会在页面顶部提示数据可能过期。该功能只读取通知列表，
+不提交作业、不参加考试。
+
+### 10. 下载与外部跳转
 - `tel:`、`mailto:`、`weixin://`、`alipays://`、`intent://` 等非 HTTP 链接交给系统处理；
 - 无法唤起时自动复制链接并提示；
 - WebView 触发文件下载时弹窗展示文件名 / 大小，可选择「用系统下载」或「复制链接」；
@@ -109,6 +116,7 @@ lib/
     web_page.dart           内置浏览器
     login_page.dart         原生信息门户登录
     calendar_page.dart      校历图片查看器（缩放 / 双击）
+    notice_page.dart        学习通通知（手动刷新 / 本地缓存）
     wechat_guide_page.dart  微信专属站点的降级引导页
     settings_page.dart      设置（主题、网络判断、账号、清除数据）
   services/
@@ -117,11 +125,13 @@ lib/
     gallery_service.dart    保存图片到相册
     launcher_service.dart   外部跳转与剪贴板
     headless_web.dart       无界面 WebView 通用封装
-    portal_service.dart     门户登录会话（含验证码）、应用地址（WebVPN）解析
+    portal_service.dart     门户登录会话（含验证码）、应用入口（appShow）解析
     calendar_service.dart   校历条目、图片抓取与下载
+    chaoxing_service.dart   学习通登录与通知只读接口
   state/
     network_controller.dart 内网 / 外网判断（DNS 私有地址 + 手动覆盖）
     auth_controller.dart    信息门户登录状态
+    chaoxing_controller.dart 学习通通知缓存与刷新冷静期
     settings_controller.dart 主题、置顶、最近访问
   theme/app_theme.dart      配色与主题
   widgets/site_card.dart    入口卡片

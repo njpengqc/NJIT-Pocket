@@ -347,6 +347,91 @@ class PortalService {
     );
   }
 
+  /// 从门户首页模拟点击应用，再点「进入服务」，返回业务系统（WebVPN）地址。
+  Future<String?> launchApp(String appId) async {
+    final Completer<String> captured = Completer<String>();
+    InAppWebViewController? controller;
+
+    final HeadlessInAppWebView headless = HeadlessInAppWebView(
+      initialSize: const Size(390, 844),
+      initialUrlRequest: URLRequest(url: WebUri(portalUrl)),
+      initialSettings: headlessWebSettings(multipleWindows: true),
+      onWebViewCreated: (InAppWebViewController webController) {
+        controller = webController;
+      },
+      onCreateWindow: (
+        InAppWebViewController webController,
+        CreateWindowAction action,
+      ) async {
+        final String url = action.request.url?.toString() ?? '';
+        if (_isServiceUrl(url) && !captured.isCompleted) captured.complete(url);
+        return false;
+      },
+      onLoadStop: (InAppWebViewController webController, WebUri? url) {
+        final String current = url?.toString() ?? '';
+        if (_isServiceUrl(current) && !captured.isCompleted) {
+          captured.complete(current);
+        }
+      },
+    );
+
+    try {
+      await headless.run();
+      await Future<void>.delayed(const Duration(milliseconds: 3000));
+      if (controller == null) return null;
+
+      final String clickTileJs =
+          "(function(id){var el=document.querySelector('[amp-appid=\"'+id+'\"]');"
+          "if(!el)return 'NO';var t=el.querySelector('h5')||el;"
+          "['mousedown','mouseup','click'].forEach(function(k){"
+          "t.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));"
+          "el.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));});"
+          "return 'OK';})(${jsonEncode(appId)})";
+      await evalString(controller!, clickTileJs);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+
+      const String enterJs =
+          "(function(){var e=document.getElementById('ampDetailEnter');"
+          "if(e){e.click();return 'CLICKED';}"
+          "var n=document.querySelectorAll('div,button,a,span');"
+          "for(var i=0;i<n.length;i++){var t=(n[i].innerText||'').trim();"
+          "if(t==='进入服务'||t==='进入系统'){n[i].click();return 'CLICKED';}}"
+          "return 'NO';})()";
+
+      for (int i = 0; i < 25; i++) {
+        if (captured.isCompleted) break;
+        await Future<void>.delayed(const Duration(milliseconds: 1000));
+        if (i % 3 == 0) {
+          await evalString(controller!, enterJs);
+        }
+        final String current =
+            (await controller!.getUrl())?.toString() ?? '';
+        if (_isServiceUrl(current) && !captured.isCompleted) {
+          captured.complete(current);
+        }
+      }
+
+      if (!captured.isCompleted) return null;
+      final String result = await captured.future;
+      return result.contains('404.html') ? null : result;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        await headless.dispose();
+      } catch (_) {
+        // ignore
+      }
+    }
+  }
+
+  static bool _isServiceUrl(String url) {
+    if (url.isEmpty || url.endsWith('404.html')) return false;
+    return url.contains('/http/webvpn') ||
+        url.contains('casb.njit.edu.cn') ||
+        url.contains('jwglxt');
+  }
+
   static Future<String?> _waitForNavigation(
     InAppWebViewController controller,
   ) async {

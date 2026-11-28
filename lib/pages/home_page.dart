@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/site_card.dart';
 import 'calendar_page.dart';
 import 'login_page.dart';
+import 'notice_page.dart';
 import 'settings_page.dart';
 import 'web_page.dart';
 import 'wechat_guide_page.dart';
@@ -46,6 +47,13 @@ class _HomePageState extends State<HomePage> {
     if (site.kind == SiteKind.calendar) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const CalendarPage()),
+      );
+      return;
+    }
+
+    if (site.kind == SiteKind.notice) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const NoticePage()),
       );
       return;
     }
@@ -145,7 +153,9 @@ class _HomePageState extends State<HomePage> {
 
     String? resolved;
     try {
-      resolved = await PortalService.instance.resolveAppUrl(keyword);
+      resolved = keyword == '教务'
+          ? await PortalService.instance.launchApp(PortalService.jwglAppId)
+          : await PortalService.instance.resolveAppUrl(keyword);
     } finally {
       if (!cancelled && pageContext.mounted) {
         Navigator.of(pageContext, rootNavigator: true).pop();
