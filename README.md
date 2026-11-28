@@ -55,8 +55,8 @@ WebView 里，由原生输入框把凭据填入学校统一身份认证页面并
 自身的加密逻辑，不需要逆向 CAS 的加密算法。
 
 - 首次登录遇到验证码时，验证码图片会直接显示在登录页，点击可刷新，输入后即可登录，**不需要进网页**；
-- 「记住密码」默认开启，密码保存在系统安全存储（Android Keystore / iOS Keychain），
-  下次打开 App 自动登录；
+- 「记住密码」默认开启，密码使用 Android Keystore 的 AES-GCM 加密保存在本地
+  （iOS 端暂未实现原生安全存储，会退化为不保存密码），下次打开 App 自动登录；
 - 设置页可以查看登录状态、退出登录并清除已保存的密码。
 
 ### 3. 教务系统（校外 WebVPN）
@@ -134,7 +134,7 @@ test/sites_test.dart        入口配置的单元测试
 ### 环境要求
 - Flutter **3.24.5**（stable 通道，`>=3.24.0` 即可）
 - JDK **17**
-- Android SDK：compileSdk 34、minSdk 21
+- Android SDK：compileSdk 34、minSdk 23
 - Windows / macOS 均可
 
 ### 首次运行

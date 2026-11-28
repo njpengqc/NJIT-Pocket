@@ -1,15 +1,40 @@
 package cn.edu.njit.pocket
 
+import android.Manifest
+import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.webkit.CookieManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
+    private var pendingSave: Pair<ByteArray, String>? = null
+    private var pendingResult: MethodChannel.Result? = null
+
+    private val securePrefs by lazy {
+        getSharedPreferences("njit_pocket_secrets", Context.MODE_PRIVATE)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -27,10 +52,25 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "isVpnActive" -> result.success(isVpnActive())
+                    "saveImageToGallery" -> saveImage(call, result)
+                    "saveSecret" -> saveSecret(call, result)
+                    "readSecret" -> readSecret(call, result)
+                    "deleteSecret" -> {
+                        call.argument<String>("key")?.let {
+                            securePrefs.edit().remove(it).apply()
+                        }
+                        result.success(true)
+                    }
+                    "clearSecrets" -> {
+                        securePrefs.edit().clear().apply()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
     }
+
+    // ---------------------------------------------------------------- VPN
 
     private fun isVpnActive(): Boolean {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -40,11 +80,201 @@ class MainActivity : FlutterActivity() {
                 val capabilities = manager.getNetworkCapabilities(network) ?: return false
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
             } else {
-                @Suppress("DEPRECATION")
                 manager.activeNetworkInfo?.type == ConnectivityManager.TYPE_VPN
             }
         } catch (error: Exception) {
             false
         }
+    }
+
+    // ---------------------------------------------------------------- 相册
+
+    private fun saveImage(call: MethodCall, result: MethodChannel.Result) {
+        val bytes = call.argument<ByteArray>("bytes")
+        val name = call.argument<String>("name") ?: "njit-pocket-calendar"
+        val mime = call.argument<String>("mime") ?: "image/png"
+        if (bytes == null) {
+            result.error("bad_args", "缺少图片数据", null)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                saveWithMediaStore(bytes, name, mime)
+                result.success(true)
+            } catch (error: Exception) {
+                result.error("save_failed", error.message, null)
+            }
+            return
+        }
+
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            try {
+                saveLegacy(bytes, name, mime)
+                result.success(true)
+            } catch (error: Exception) {
+                result.error("save_failed", error.message, null)
+            }
+            return
+        }
+
+        pendingSave = Pair(bytes, name)
+        pendingResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            REQUEST_WRITE_STORAGE,
+        )
+    }
+
+    private fun saveWithMediaStore(bytes: ByteArray, name: String, mime: String) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.MIME_TYPE, mime)
+            put(
+                MediaStore.Images.Media.RELATIVE_PATH,
+                Environment.DIRECTORY_PICTURES + "/NJIT Pocket",
+            )
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("无法创建相册条目")
+        resolver.openOutputStream(uri)?.use { output -> output.write(bytes) }
+            ?: throw IllegalStateException("无法写入图片")
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun saveLegacy(bytes: ByteArray, name: String, mime: String) {
+        val directory = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+            "NJIT Pocket",
+        )
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IllegalStateException("无法创建图片目录")
+        }
+        val file = File(directory, "$name.png")
+        file.writeBytes(bytes)
+        MediaScannerConnection.scanFile(
+            this,
+            arrayOf(file.absolutePath),
+            arrayOf(mime),
+            null,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_WRITE_STORAGE) return
+
+        val data = pendingSave
+        val result = pendingResult
+        pendingSave = null
+        pendingResult = null
+
+        if (grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED &&
+            data != null
+        ) {
+            try {
+                saveLegacy(data.first, data.second, "image/png")
+                result?.success(true)
+            } catch (error: Exception) {
+                result?.error("save_failed", error.message, null)
+            }
+        } else {
+            result?.error("permission_denied", "需要存储权限才能保存图片", null)
+        }
+    }
+
+    // ---------------------------------------------------------------- 安全存储
+
+    private fun getOrCreateKey(): SecretKey {
+        val alias = "njit_pocket_secure"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey
+        }
+        val generator =
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val body = Base64.encodeToString(
+            cipher.doFinal(value.toByteArray(Charsets.UTF_8)),
+            Base64.NO_WRAP,
+        )
+        return "$iv:$body"
+    }
+
+    private fun decrypt(stored: String): String? {
+        val separator = stored.indexOf(':')
+        if (separator <= 0) return null
+        val iv = Base64.decode(stored.substring(0, separator), Base64.NO_WRAP)
+        val body = Base64.decode(stored.substring(separator + 1), Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(body), Charsets.UTF_8)
+    }
+
+    private fun saveSecret(call: MethodCall, result: MethodChannel.Result) {
+        val key = call.argument<String>("key")
+        val value = call.argument<String>("value")
+        if (key == null || value == null) {
+            result.error("bad_args", "缺少参数", null)
+            return
+        }
+        try {
+            securePrefs.edit().putString(key, encrypt(value)).apply()
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("secret_failed", error.message, null)
+        }
+    }
+
+    private fun readSecret(call: MethodCall, result: MethodChannel.Result) {
+        val key = call.argument<String>("key")
+        if (key == null) {
+            result.success(null)
+            return
+        }
+        val stored = securePrefs.getString(key, null)
+        if (stored == null) {
+            result.success(null)
+            return
+        }
+        try {
+            result.success(decrypt(stored))
+        } catch (error: Exception) {
+            result.success(null)
+        }
+    }
+
+    companion object {
+        private const val REQUEST_WRITE_STORAGE = 1001
     }
 }

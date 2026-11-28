@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:gal/gal.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../data/sites.dart';
 import '../models/site.dart';
 import '../services/calendar_service.dart';
+import '../services/gallery_service.dart';
 import '../theme/app_theme.dart';
 import 'web_page.dart';
 
@@ -111,32 +112,32 @@ class _CalendarPageState extends State<CalendarPage> {
     if (_saving) return;
     setState(() => _saving = true);
 
-    bool allowed = await Gal.hasAccess();
-    if (!allowed) allowed = await Gal.requestAccess();
-    if (!allowed) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _toast('没有相册写入权限，请在系统设置中允许');
-      return;
-    }
-
     int saved = 0;
+    String? failure;
     for (final String url in urls) {
       final bytes = await CalendarService.instance.downloadImage(url);
       if (bytes == null) continue;
       try {
-        await Gal.putImageBytes(
-          bytes,
+        await GalleryService.saveImageBytes(
+          bytes: bytes,
           name: 'njit-pocket-calendar-${DateTime.now().millisecondsSinceEpoch}',
         );
         saved++;
+      } on PlatformException catch (error) {
+        failure = error.message ?? '保存失败（${error.code}）';
+        break;
       } catch (_) {
         // 单张失败不影响其余图片。
       }
     }
+
     if (!mounted) return;
     setState(() => _saving = false);
-    _toast(saved > 0 ? '已保存 $saved 张到相册' : '保存失败，请检查网络后重试');
+    if (saved > 0) {
+      _toast('已保存 $saved 张到相册');
+    } else {
+      _toast(failure ?? '保存失败，请检查网络后重试');
+    }
   }
 
   void _toast(String message) {
