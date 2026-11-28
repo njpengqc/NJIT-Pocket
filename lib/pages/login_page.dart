@@ -48,7 +48,6 @@ class _LoginPageState extends State<LoginPage> {
         _remember = true;
       } else {
         _userController.text = _auth.username ?? '';
-        _remember = false;
       }
       _loadingCreds = false;
     });

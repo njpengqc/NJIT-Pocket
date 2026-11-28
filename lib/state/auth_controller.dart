@@ -119,6 +119,8 @@ class AuthController extends ChangeNotifier {
 
         final bool started = await session.start();
         if (!started) {
+          await session.dispose();
+          _session = null;
           _status = AuthStatus.loggedOut;
           _message = '无法打开信息门户，请检查网络';
           return PortalLoginOutcome.failed;
@@ -137,6 +139,11 @@ class AuthController extends ChangeNotifier {
           _message = '请输入验证码';
           return PortalLoginOutcome.needCaptcha;
         }
+        if (bytes == null && state?.hasCaptcha == true) {
+          _status = AuthStatus.loggedOut;
+          _message = '验证码无法自动获取，请改用网页登录';
+          return PortalLoginOutcome.needManual;
+        }
       }
 
       final PortalLoginOutcome outcome = await _session!.submit(
@@ -150,8 +157,13 @@ class AuthController extends ChangeNotifier {
           await _completeSuccess(username, password, remember);
           break;
         case PortalLoginOutcome.needCaptcha:
-          _captcha = await _session!.captchaBytes();
+          final Uint8List? refreshed = await _session!.captchaBytes();
+          _captcha = refreshed;
           _status = AuthStatus.loggedOut;
+          if (refreshed == null) {
+            _message = '验证码无法自动获取，请改用网页登录';
+            return PortalLoginOutcome.needManual;
+          }
           _message = '登录未成功，请检查账号密码或重新输入验证码';
           break;
         case PortalLoginOutcome.needManual:
