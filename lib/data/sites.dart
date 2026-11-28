@@ -75,8 +75,8 @@ class Sites {
     ),
     Site(
       id: 'xxt',
-      name: '学习通通知',
-      summary: '待办与未读通知，手动刷新',
+      name: '学习通',
+      summary: '作业、考试与通知，手动刷新',
       category: SiteCategory.life,
       icon: Icons.notifications_none_rounded,
       colors: <Color>[Color(0xFF1E88E5), Color(0xFF42A5F5)],

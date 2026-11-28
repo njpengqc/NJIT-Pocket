@@ -4,13 +4,15 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/xxt_item.dart';
 import '../services/chaoxing_service.dart';
 import '../services/credential_store.dart';
 
-/// 学习通通知：只在用户手动刷新时请求；数据缓存到本地，过久未刷新会提示过期。
+/// 学习通作业 / 考试 / 通知：只在用户手动刷新时请求；数据缓存到本地，
+/// 过久未刷新会提示过期。
 class ChaoxingController extends ChangeNotifier {
-  static const String _cacheKey = 'xxt_notices_v1';
-  static const String _refreshKey = 'xxt_last_refresh';
+  static const String _cacheKey = 'xxt_items_v2';
+  static const String _refreshKey = 'xxt_last_refresh_v2';
   static const String _attemptKey = 'xxt_last_attempt';
   static const String _cooldownKey = 'xxt_cooldown_minutes';
   static const String _userKey = 'xxt_user';
@@ -21,7 +23,7 @@ class ChaoxingController extends ChangeNotifier {
   bool _loggedIn = false;
   String? _username;
   String? _message;
-  List<XxtNotice> _notices = <XxtNotice>[];
+  List<XxtItem> _items = <XxtItem>[];
   DateTime? _lastRefresh;
   DateTime? _lastAttempt;
   int _cooldownMinutes = 5;
@@ -35,17 +37,23 @@ class ChaoxingController extends ChangeNotifier {
 
   String? get message => _message;
 
-  List<XxtNotice> get notices => List<XxtNotice>.unmodifiable(_notices);
+  List<XxtItem> get items => List<XxtItem>.unmodifiable(_items);
 
   DateTime? get lastRefresh => _lastRefresh;
 
   int get cooldownMinutes => _cooldownMinutes;
 
-  bool get hasCache => _notices.isNotEmpty;
+  bool get hasCache => _items.isNotEmpty;
 
   bool get isStale =>
       _lastRefresh == null ||
       DateTime.now().difference(_lastRefresh!) > staleAfter;
+
+  int countOf(XxtKind kind) =>
+      _items.where((XxtItem item) => item.kind == kind).length;
+
+  int get urgentCount =>
+      _items.where((XxtItem item) => item.urgent || (item.deadline != null && !item.expired && item.deadline!.difference(DateTime.now()) <= const Duration(hours: 24))).length;
 
   Duration get cooldownRemaining {
     final DateTime? last = _lastAttempt;
@@ -71,9 +79,9 @@ class ChaoxingController extends ChangeNotifier {
       if (raw != null && raw.isNotEmpty) {
         final dynamic decoded = jsonDecode(raw);
         if (decoded is List) {
-          _notices = decoded
+          _items = decoded
               .whereType<Map>()
-              .map((Map item) => XxtNotice.fromJson(item.cast<String, dynamic>()))
+              .map((Map item) => XxtItem.fromJson(item.cast<String, dynamic>()))
               .toList();
         }
       }
@@ -169,7 +177,7 @@ class ChaoxingController extends ChangeNotifier {
     await CredentialStore.deleteValue(_passKey);
     _loggedIn = false;
     _username = null;
-    _notices = <XxtNotice>[];
+    _items = <XxtItem>[];
     _lastRefresh = null;
     _lastAttempt = null;
     _message = '已退出学习通账号';
@@ -202,15 +210,17 @@ class ChaoxingController extends ChangeNotifier {
   }
 
   Future<void> _fetchAndStore() async {
-    final List<XxtNotice> items = await ChaoxingService.instance.fetchNotices();
-    _notices = items;
+    final List<XxtItem> items = await ChaoxingService.instance.fetchAll();
+    _items = items;
     _lastRefresh = DateTime.now();
-    _message = null;
+    _message = items.isEmpty
+        ? '没有获取到内容，可能需要验证码，或课程启用了人脸识别'
+        : null;
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         _cacheKey,
-        jsonEncode(items.map((XxtNotice item) => item.toJson()).toList()),
+        jsonEncode(items.map((XxtItem item) => item.toJson()).toList()),
       );
       await prefs.setInt(_refreshKey, _lastRefresh!.millisecondsSinceEpoch);
       await prefs.setInt(

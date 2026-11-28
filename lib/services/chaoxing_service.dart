@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:encrypt/encrypt.dart' as encrypt;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/xxt_item.dart';
+
 class ChaoxingException implements Exception {
   ChaoxingException(this.message);
 
@@ -13,44 +15,6 @@ class ChaoxingException implements Exception {
   String toString() => message;
 }
 
-class XxtNotice {
-  const XxtNotice({
-    required this.id,
-    required this.title,
-    required this.content,
-    required this.sender,
-    required this.publishTime,
-    required this.isRead,
-  });
-
-  final String id;
-  final String title;
-  final String content;
-  final String sender;
-  final String publishTime;
-  final bool isRead;
-
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'title': title,
-        'content': content,
-        'sender': sender,
-        'time': publishTime,
-        'read': isRead,
-      };
-
-  factory XxtNotice.fromJson(Map<String, dynamic> json) {
-    return XxtNotice(
-      id: (json['id'] ?? '').toString(),
-      title: (json['title'] ?? '').toString(),
-      content: (json['content'] ?? '').toString(),
-      sender: (json['sender'] ?? '').toString(),
-      publishTime: (json['time'] ?? '').toString(),
-      isRead: json['read'] == true,
-    );
-  }
-}
-
 class _HttpResult {
   const _HttpResult(this.status, this.body);
 
@@ -58,8 +22,34 @@ class _HttpResult {
   final String body;
 }
 
-/// 学习通（超星）只读客户端：登录 + 通知列表。
-/// 协议来自开源项目 xxt-assistant 的公开结论，仅用于读取自己的通知。
+class _Course {
+  const _Course({
+    required this.name,
+    required this.courseId,
+    required this.classId,
+    required this.cpi,
+  });
+
+  final String name;
+  final String courseId;
+  final String classId;
+  final String cpi;
+}
+
+class _WorkEntry {
+  const _WorkEntry({
+    required this.title,
+    required this.status,
+    required this.url,
+  });
+
+  final String title;
+  final String status;
+  final String url;
+}
+
+/// 学习通（超星）只读客户端：登录、通知、作业、考试。
+/// 协议来自开源项目 xxt-assistant 的公开结论，仅用于读取自己的数据。
 class ChaoxingService {
   ChaoxingService._();
 
@@ -70,6 +60,17 @@ class ChaoxingService {
   static const String _ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+  static const Set<String> _doneMarks = <String>{
+    '已完成',
+    '已提交',
+    '待批阅',
+    '已批阅',
+    '已批改',
+    '已交卷',
+    '已评分',
+    '已互评',
+  };
 
   final Map<String, String> _cookies = <String, String>{};
   bool _cookiesLoaded = false;
@@ -111,8 +112,6 @@ class ChaoxingService {
     }
   }
 
-  bool get hasCookies => _cookies.isNotEmpty;
-
   String _encryptText(String text) {
     final encrypt.Key key = encrypt.Key.fromUtf8(_aesKey);
     final encrypt.IV iv = encrypt.IV.fromUtf8(_aesKey);
@@ -123,8 +122,7 @@ class ChaoxingService {
   }
 
   void _captureCookies(HttpClientResponse response) {
-    final List<String>? headers =
-        response.headers[HttpHeaders.setCookieHeader];
+    final List<String>? headers = response.headers[HttpHeaders.setCookieHeader];
     if (headers == null) return;
     for (final String header in headers) {
       for (final String part in header.split(',')) {
@@ -183,6 +181,21 @@ class ChaoxingService {
     }
   }
 
+  Future<void> _throttle() =>
+      Future<void>.delayed(const Duration(milliseconds: 350));
+
+  Future<String> _get(
+    String url, {
+    Map<String, String>? params,
+    String? referer,
+  }) async {
+    await _throttle();
+    Uri uri = Uri.parse(url);
+    if (params != null) uri = uri.replace(queryParameters: params);
+    final _HttpResult result = await _send('GET', uri, referer: referer);
+    return result.body;
+  }
+
   Future<void> login(String username, String password) async {
     await _loadCookies();
     final _HttpResult result = await _send(
@@ -205,23 +218,37 @@ class ChaoxingService {
     Map<String, dynamic> data;
     try {
       final dynamic decoded = jsonDecode(result.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException();
-      }
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
       data = decoded;
     } catch (_) {
       throw ChaoxingException('登录响应异常，可能需要验证码或网络异常');
     }
-
     if (data['status'] != true) {
-      final String message =
-          (data['msg2'] ?? data['msg'] ?? '账号或密码错误').toString();
-      throw ChaoxingException(message);
+      throw ChaoxingException(
+        (data['msg2'] ?? data['msg'] ?? '账号或密码错误').toString(),
+      );
     }
     await _saveCookies();
   }
 
-  Future<List<XxtNotice>> fetchNotices({int limit = 30}) async {
+  /// 汇总作业、考试、通知。
+  Future<List<XxtItem>> fetchAll() async {
+    final List<XxtItem> items = <XxtItem>[];
+    items.addAll(await fetchNotices());
+    try {
+      items.addAll(await fetchHomework());
+    } catch (_) {
+      // 作业接口失败不影响通知与考试。
+    }
+    try {
+      items.addAll(await fetchExams());
+    } catch (_) {
+      // ignore
+    }
+    return items;
+  }
+
+  Future<List<XxtItem>> fetchNotices({int limit = 30}) async {
     await _loadCookies();
     final _HttpResult result = await _send(
       'POST',
@@ -249,21 +276,18 @@ class ChaoxingService {
     Map<String, dynamic> data;
     try {
       final dynamic decoded = jsonDecode(result.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException();
-      }
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
       data = decoded;
     } catch (_) {
       throw ChaoxingException('通知接口返回异常，登录态可能已失效');
     }
-
     if (data['status'] != true) {
       throw ChaoxingException(
         (data['msg'] ?? '登录态已失效，请重新登录').toString(),
       );
     }
 
-    final List<XxtNotice> items = <XxtNotice>[];
+    final List<XxtItem> items = <XxtItem>[];
     final dynamic notices = data['notices'];
     final dynamic list = notices is Map ? notices['list'] : null;
     if (list is List) {
@@ -274,12 +298,13 @@ class ChaoxingService {
         final String id = (raw['id'] ?? raw['noticeId'] ?? '').toString();
         if (id.isEmpty && title.isEmpty) continue;
         items.add(
-          XxtNotice(
-            id: id.isEmpty ? title.hashCode.toString() : id,
+          XxtItem(
+            id: 'notice-${id.isEmpty ? title.hashCode : id}',
+            kind: XxtKind.notice,
             title: title.isEmpty ? '(无标题通知)' : title,
             content: content,
-            sender: (raw['createrName'] ?? '').toString(),
-            publishTime: (raw['completeTime'] ?? '').toString(),
+            source: (raw['createrName'] ?? '').toString(),
+            publishText: (raw['completeTime'] ?? '').toString(),
             isRead: raw['isread'] == true,
           ),
         );
@@ -289,8 +314,305 @@ class ChaoxingService {
     return items.take(limit).toList(growable: false);
   }
 
+  Future<List<XxtItem>> fetchHomework() async {
+    final List<_Course> courses = await _fetchCourses();
+    final List<XxtItem> items = <XxtItem>[];
+    int detailCount = 0;
+
+    for (final _Course course in courses.take(15)) {
+      String middle;
+      try {
+        middle = await _get(
+          'https://mooc1.chaoxing.com/visit/stucoursemiddle',
+          params: <String, String>{
+            'courseid': course.courseId,
+            'clazzid': course.classId,
+            'cpi': course.cpi,
+            'ismooc2': '1',
+            'v': '2',
+          },
+        );
+      } catch (_) {
+        continue;
+      }
+
+      final String workEnc = _hidden(middle, 'workEnc');
+      final String enc = _hidden(middle, 'enc');
+      final String openc = _hidden(middle, 'openc');
+      if (workEnc.isEmpty) continue;
+
+      String listHtml;
+      try {
+        listHtml = await _get(
+          'https://mooc1.chaoxing.com/mooc2/work/list',
+          params: <String, String>{
+            'courseId': course.courseId,
+            'classId': course.classId,
+            'cpi': course.cpi,
+            'ut': 's',
+            'openc': openc,
+            'enc': workEnc,
+            't': DateTime.now().millisecondsSinceEpoch.toString(),
+            'stuenc': enc,
+            'isdisplaytable': '2',
+          },
+        );
+      } catch (_) {
+        continue;
+      }
+
+      for (final _WorkEntry entry in _parseWorkList(listHtml)) {
+        if (_isDone(entry.status)) continue;
+        DateTime? deadline;
+        if (detailCount < 25 && entry.url.isNotEmpty) {
+          detailCount++;
+          try {
+            final String detail = await _get(entry.url);
+            deadline = _parseDeadline(detail);
+          } catch (_) {
+            deadline = null;
+          }
+        }
+        items.add(
+          XxtItem(
+            id: 'hw-${course.courseId}-${entry.url.hashCode}',
+            kind: XxtKind.homework,
+            title: entry.title,
+            content: '',
+            source: course.name,
+            publishText: entry.status,
+            deadline: deadline,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  Future<List<XxtItem>> fetchExams() async {
+    final String html = await _get(
+      'https://mooc1-api.chaoxing.com/exam-ans/exam/test/examcode/examlist',
+      referer: 'https://i.chaoxing.com/',
+    );
+    final List<XxtItem> items = <XxtItem>[];
+    final RegExp rowRe = RegExp(
+      r'<tr[^>]*class="[^"]*dataTr[^"]*"[^>]*>([\s\S]*?)</tr>',
+    );
+    for (final RegExpMatch row in rowRe.allMatches(html)) {
+      final String block = row.group(1) ?? '';
+      final List<String> cells = RegExp(r'<td[^>]*>([\s\S]*?)</td>')
+          .allMatches(block)
+          .map((RegExpMatch m) => _plain(m.group(1) ?? ''))
+          .toList();
+      if (cells.length < 8) continue;
+
+      final String name = cells[1];
+      final String timeText = cells[2];
+      final String answerStatus = cells[5];
+      if (_isDone(answerStatus)) continue;
+
+      final DateTime? start = _parseFullDateTime(timeText);
+      final DateTime? end = _parseExamEnd(timeText);
+      if (end != null && end.isBefore(DateTime.now())) continue;
+
+      items.add(
+        XxtItem(
+          id: 'exam-${name.hashCode}-${timeText.hashCode}',
+          kind: XxtKind.exam,
+          title: name.isEmpty ? '未命名考试' : name,
+          content: '',
+          source: _courseFromExam(name),
+          publishText: timeText,
+          deadline: start,
+        ),
+      );
+    }
+    return items;
+  }
+
+  Future<List<_Course>> _fetchCourses() async {
+    String fid = '427';
+    try {
+      final String base = await _get('https://i.chaoxing.com/base');
+      final RegExpMatch? match =
+          RegExp(r'"fid"\s*:\s*"?(\d+)"?').firstMatch(base) ??
+              RegExp(r"var fid = '(\d+)'").firstMatch(base);
+      if (match != null) fid = match.group(1)!;
+    } catch (_) {
+      // 用默认 fid
+    }
+
+    final String html = await _get(
+      'https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata',
+      params: <String, String>{
+        'courseType': '1',
+        'courseFid': fid,
+        'courseTeacherid': '0',
+        'courseOrderBy': '0',
+      },
+    );
+
+    final List<_Course> courses = <_Course>[];
+    final Set<String> seen = <String>{};
+    final RegExp linkRe = RegExp(
+      r'stucoursemiddle\?courseid=(\d+)&(?:amp;)?clazzid=(\d+)&(?:amp;)?cpi=(\d+)',
+    );
+    for (final RegExpMatch match in linkRe.allMatches(html)) {
+      final String courseId = match.group(1)!;
+      final String classId = match.group(2)!;
+      final String cpi = match.group(3)!;
+      final String key = '$courseId|$classId';
+      if (!seen.add(key)) continue;
+      final int segmentEnd = (match.end + 2500) < html.length
+          ? match.end + 2500
+          : html.length;
+      final String segment = html.substring(match.end, segmentEnd);
+      final RegExpMatch? nameMatch = RegExp(
+        r'course-name[^>]*title="([^"]+)"',
+      ).firstMatch(segment);
+      courses.add(
+        _Course(
+          name: nameMatch == null ? '未命名课程' : _unescape(nameMatch.group(1)!),
+          courseId: courseId,
+          classId: classId,
+          cpi: cpi,
+        ),
+      );
+    }
+    return courses;
+  }
+
+  List<_WorkEntry> _parseWorkList(String html) {
+    final List<_WorkEntry> entries = <_WorkEntry>[];
+    final RegExp liRe = RegExp(r'<li\b([^>]*)>([\s\S]*?)</li>');
+    for (final RegExpMatch match in liRe.allMatches(html)) {
+      final String attrs = match.group(1) ?? '';
+      if (!attrs.contains('goTask') || !attrs.contains('data=')) continue;
+      final RegExpMatch? urlMatch = RegExp(r'data="([^"]+)"').firstMatch(attrs);
+      if (urlMatch == null) continue;
+      final String block = match.group(2) ?? '';
+      String title = _firstClassText(block, 'overHidden2');
+      final String status = _firstClassText(block, 'status');
+      if (title.isEmpty) title = _plain(block);
+      if (title.isEmpty) continue;
+      entries.add(
+        _WorkEntry(
+          title: _unescape(title),
+          status: status,
+          url: Uri.decodeFull(_unescape(urlMatch.group(1)!)),
+        ),
+      );
+    }
+    return entries;
+  }
+
+  String _firstClassText(String block, String classWord) {
+    final RegExpMatch? match = RegExp(
+      '<[^>]*class="[^"]*\\b$classWord\\b[^"]*"[^>]*>([\\s\\S]*?)<',
+    ).firstMatch(block);
+    if (match == null) return '';
+    return _plain(match.group(1) ?? '');
+  }
+
+  String _hidden(String html, String id) {
+    final RegExp pattern = RegExp(
+      'id="$id"[^>]*?value="([^"]*)"|value="([^"]*)"[^>]*?id="$id"',
+    );
+    final RegExpMatch? match = pattern.firstMatch(html);
+    if (match == null) return '';
+    return match.group(1) ?? match.group(2) ?? '';
+  }
+
+  bool _isDone(String status) {
+    for (final String mark in _doneMarks) {
+      if (status.contains(mark)) return true;
+    }
+    return false;
+  }
+
+  DateTime? _parseDeadline(String html) {
+    final String text = _plain(html);
+    RegExpMatch? match = RegExp(
+      r'作答时间[:：]\s*(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})\s*至\s*(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})',
+    ).firstMatch(text);
+    if (match != null) return _nearestDateTime(match.group(2)!);
+    match = RegExp(
+      r'(?:截止时间|结束时间)[:：]\s*(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})',
+    ).firstMatch(text);
+    if (match != null) return _nearestDateTime(match.group(1)!);
+    return null;
+  }
+
+  DateTime? _nearestDateTime(String monthDay) {
+    final RegExpMatch? match =
+        RegExp(r'(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})').firstMatch(monthDay);
+    if (match == null) return null;
+    final int month = int.parse(match.group(1)!);
+    final int day = int.parse(match.group(2)!);
+    final int hour = int.parse(match.group(3)!);
+    final int minute = int.parse(match.group(4)!);
+    final DateTime now = DateTime.now();
+    DateTime? best;
+    for (final int year in <int>[now.year - 1, now.year, now.year + 1]) {
+      try {
+        final DateTime candidate = DateTime(year, month, day, hour, minute);
+        if (best == null ||
+            candidate.difference(now).inDays.abs() <
+                best.difference(now).inDays.abs()) {
+          best = candidate;
+        }
+      } catch (_) {
+        // ignore invalid date
+      }
+    }
+    return best;
+  }
+
+  DateTime? _parseFullDateTime(String text) {
+    final RegExpMatch? match = RegExp(
+      r'(\d{4})-(\d{1,2})-(\d{1,2})\s*(\d{1,2}):(\d{2})',
+    ).firstMatch(text);
+    if (match == null) return null;
+    try {
+      return DateTime(
+        int.parse(match.group(1)!),
+        int.parse(match.group(2)!),
+        int.parse(match.group(3)!),
+        int.parse(match.group(4)!),
+        int.parse(match.group(5)!),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? _parseExamEnd(String text) {
+    final Iterable<RegExpMatch> matches = RegExp(
+      r'(\d{4})-(\d{1,2})-(\d{1,2})\s*(\d{1,2}):(\d{2})',
+    ).allMatches(text);
+    if (matches.isEmpty) return null;
+    RegExpMatch match = matches.last;
+    try {
+      return DateTime(
+        int.parse(match.group(1)!),
+        int.parse(match.group(2)!),
+        int.parse(match.group(3)!),
+        int.parse(match.group(4)!),
+        int.parse(match.group(5)!),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _courseFromExam(String name) {
+    final RegExpMatch? match = RegExp(r'[《【\[]([^》】\]]+)[》】\]]').firstMatch(name);
+    return match == null ? '' : match.group(1)!;
+  }
+
   String _plain(String html) {
     return html
+        .replaceAll(RegExp(r'<script[\s\S]*?</script>|<style[\s\S]*?</style>'), ' ')
         .replaceAll(RegExp(r'<[^>]+>'), ' ')
         .replaceAll('&nbsp;', ' ')
         .replaceAll('&amp;', '&')
@@ -299,5 +621,15 @@ class ChaoxingService {
         .replaceAll('&quot;', '"')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+  }
+
+  String _unescape(String text) {
+    return text
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&nbsp;', ' ');
   }
 }
