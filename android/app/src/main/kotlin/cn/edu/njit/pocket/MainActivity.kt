@@ -3,10 +3,12 @@ package cn.edu.njit.pocket
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -53,6 +55,14 @@ class MainActivity : FlutterActivity() {
                     }
                     "isVpnActive" -> result.success(isVpnActive())
                     "saveImageToGallery" -> saveImage(call, result)
+                    "shareToWeChat" -> result.success(
+                        shareToWeChat(call.argument<String>("text").orEmpty()),
+                    )
+                    "shareText" -> {
+                        shareText(call.argument<String>("text").orEmpty())
+                        result.success(true)
+                    }
+                    "openWeChat" -> result.success(openWeChat())
                     "saveSecret" -> saveSecret(call, result)
                     "readSecret" -> readSecret(call, result)
                     "deleteSecret" -> {
@@ -82,6 +92,41 @@ class MainActivity : FlutterActivity() {
             } else {
                 manager.activeNetworkInfo?.type == ConnectivityManager.TYPE_VPN
             }
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    // ---------------------------------------------------------------- 微信
+
+    private fun shareToWeChat(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            setPackage("com.tencent.mm")
+        }
+        return try {
+            startActivity(intent)
+            true
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    private fun shareText(text: String) {
+        if (text.isEmpty()) return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, "分享到"))
+    }
+
+    private fun openWeChat(): Boolean {
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("weixin://")))
+            true
         } catch (error: Exception) {
             false
         }

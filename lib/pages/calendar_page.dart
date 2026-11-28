@@ -63,6 +63,12 @@ class _CalendarPageState extends State<CalendarPage> {
     if (selected != null) await _loadImages(selected);
   }
 
+  Future<void> _reloadList() async {
+    await CalendarService.instance.clearCache();
+    if (!mounted) return;
+    await _loadEntries();
+  }
+
   Future<void> _loadImages(CalendarEntry entry) async {
     final int token = ++_loadToken;
     setState(() {
@@ -225,6 +231,18 @@ class _CalendarPageState extends State<CalendarPage> {
             tooltip: '在网页中查看',
             onPressed: _openInBrowser,
             icon: const Icon(Icons.open_in_browser_rounded, size: 20),
+          ),
+          PopupMenuButton<String>(
+            tooltip: '更多',
+            onSelected: (String value) {
+              if (value == 'reload') _reloadList();
+            },
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+              const PopupMenuItem<String>(
+                value: 'reload',
+                child: Text('重新获取校历列表'),
+              ),
+            ],
           ),
         ],
       ),

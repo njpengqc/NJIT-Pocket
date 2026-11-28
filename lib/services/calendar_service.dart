@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'headless_web.dart';
 
@@ -45,6 +46,9 @@ class CalendarService {
   static final CalendarService instance = CalendarService._();
 
   static const String indexUrl = 'https://jwc.njit.edu.cn/jxrl/xxxl.htm';
+  static const String portalCalendarUrl =
+      'https://ehallsdp.njit.edu.cn/appShow?appId=5632605728831874';
+  static const String _cacheKey = 'calendar_entries_v1';
 
   static const String _linksJs = r"""
 (function () {
@@ -60,6 +64,21 @@ class CalendarService {
     out.push({ t: text.slice(0, 80), h: href });
   }
   return JSON.stringify(out);
+})()
+""";
+
+  static const String _enterJs = r"""
+(function () {
+  var el = document.getElementById('ampDetailEnter');
+  if (el) { try { el.click(); return 'CLICKED'; } catch (e) {} }
+  var nodes = document.querySelectorAll('div, button, a, span');
+  for (var i = 0; i < nodes.length; i++) {
+    var text = (nodes[i].innerText || '').trim();
+    if (text === '进入服务' || text === '进入系统') {
+      try { nodes[i].click(); return 'CLICKED'; } catch (e) {}
+    }
+  }
+  return 'NO';
 })()
 """;
 
@@ -92,7 +111,7 @@ class CalendarService {
     var w = img.naturalWidth || img.width || 0;
     var h = img.naturalHeight || img.height || 0;
     // 校历是一整张大幅图片，用尺寸和比例把 logo、图标、按钮图筛掉。
-    if (w < 600 || h < 350) return null;
+    if (w < 700 || h < 400) return null;
     var ratio = w / h;
     if (ratio < 0.35 || ratio > 3) return null;
     var lower = src.toLowerCase();
@@ -115,7 +134,11 @@ class CalendarService {
     found.push(item);
   }
   found.sort(function (x, y) { return y.area - x.area; });
-  return JSON.stringify(found.slice(0, 8).map(function (x) { return x.src; }));
+  if (!found.length) return '[]';
+  // 只保留与最大图片面积接近的图，避免把横幅、装饰图一起取出来。
+  var maxArea = found[0].area;
+  var selected = found.filter(function (x) { return x.area >= maxArea * 0.45; }).slice(0, 5);
+  return JSON.stringify(selected.map(function (x) { return x.src; }));
 })()
 """;
 
@@ -140,37 +163,135 @@ class CalendarService {
     return best;
   }
 
-  Future<List<CalendarEntry>> loadEntries() async {
-    final String? raw = await runHeadlessPage<String>(
-      url: indexUrl,
-      timeout: const Duration(seconds: 35),
-      action: (InAppWebViewController controller) async {
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        return _eval(controller, _linksJs);
-      },
-    );
-
-    final List<CalendarEntry> entries = _parseEntries(raw);
-    if (entries.isEmpty) {
-      // 少数年份的校历把图片直接放在列表页。
-      final List<String> images = await loadImagesFromPage(indexUrl);
-      if (images.isNotEmpty) {
-        final int start = currentAcademicStart();
-        entries.add(
-          CalendarEntry(
-            title: '$start-${start + 1} 学年校历',
-            url: indexUrl,
-            startYear: start,
-          ),
-        );
-      }
+  Future<List<CalendarEntry>> loadEntries({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final List<CalendarEntry> cached = await _readCache();
+      if (cached.isNotEmpty) return cached;
     }
+
+    List<CalendarEntry> entries = await _scrapeJwcIndex();
+    if (entries.isEmpty) entries = await _scrapePortalCalendar();
+
     entries.sort((CalendarEntry a, CalendarEntry b) {
       final int byYear = b.startYear.compareTo(a.startYear);
       if (byYear != 0) return byYear;
       return a.title.compareTo(b.title);
     });
+    if (entries.isNotEmpty) await _writeCache(entries);
     return entries;
+  }
+
+  Future<List<CalendarEntry>> _scrapeJwcIndex() async {
+    final String? raw = await runHeadlessPage<String>(
+      url: indexUrl,
+      timeout: const Duration(seconds: 35),
+      action: (InAppWebViewController controller) async {
+        await Future<void>.delayed(const Duration(milliseconds: 2200));
+        await controller.evaluateJavascript(
+          source: 'window.scrollTo(0, document.body.scrollHeight);',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        return _eval(controller, _linksJs);
+      },
+    );
+
+    final List<CalendarEntry> entries = _parseEntries(raw);
+    if (entries.isNotEmpty) return entries;
+
+    final List<String> images = await loadImagesFromPage(indexUrl);
+    if (images.isNotEmpty) {
+      final int start = currentAcademicStart();
+      return <CalendarEntry>[
+        CalendarEntry(
+          title: '$start-${start + 1} 学年校历',
+          url: indexUrl,
+          startYear: start,
+        ),
+      ];
+    }
+    return <CalendarEntry>[];
+  }
+
+  /// 门户里的「校历」应用；需要登录态，页面上通常会带学年选择。
+  Future<List<CalendarEntry>> _scrapePortalCalendar() async {
+    final String? raw = await runHeadlessPage<String>(
+      url: portalCalendarUrl,
+      timeout: const Duration(seconds: 50),
+      action: (InAppWebViewController controller) async {
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+        await _eval(controller, _enterJs);
+        await Future<void>.delayed(const Duration(milliseconds: 3000));
+        return _eval(controller, _linksJs);
+      },
+    );
+
+    final List<CalendarEntry> entries = _parseEntries(raw);
+    if (entries.isNotEmpty) return entries;
+
+    final List<String> images = await loadImagesFromPage(portalCalendarUrl);
+    if (images.isNotEmpty) {
+      final int start = currentAcademicStart();
+      return <CalendarEntry>[
+        CalendarEntry(title: '校历', url: portalCalendarUrl, startYear: start),
+      ];
+    }
+    return <CalendarEntry>[];
+  }
+
+  Future<List<CalendarEntry>> _readCache() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_cacheKey);
+      if (raw == null || raw.isEmpty) return <CalendarEntry>[];
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! List) return <CalendarEntry>[];
+      final List<CalendarEntry> result = <CalendarEntry>[];
+      for (final dynamic item in decoded) {
+        if (item is! Map) continue;
+        final String url = (item['u'] ?? '').toString();
+        if (url.isEmpty) continue;
+        result.add(
+          CalendarEntry(
+            title: (item['t'] ?? '').toString(),
+            url: url,
+            startYear: int.tryParse((item['y'] ?? '').toString()) ??
+                currentAcademicStart(),
+          ),
+        );
+      }
+      return result;
+    } catch (_) {
+      return <CalendarEntry>[];
+    }
+  }
+
+  Future<void> _writeCache(List<CalendarEntry> entries) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _cacheKey,
+        jsonEncode(
+          entries
+              .map((CalendarEntry e) => <String, dynamic>{
+                    't': e.title,
+                    'u': e.url,
+                    'y': e.startYear,
+                  })
+              .toList(),
+        ),
+      );
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  Future<void> clearCache() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_cacheKey);
+    } catch (_) {
+      // ignore
+    }
   }
 
   Future<List<String>> loadImages(CalendarEntry entry) async {

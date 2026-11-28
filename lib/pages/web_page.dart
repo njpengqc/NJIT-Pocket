@@ -420,6 +420,7 @@ class _WebPageState extends State<WebPage> {
                         _progress = 1;
                         if (url != null) _currentUrl = url.toString();
                       });
+                      await _maybeEnterPortalApp(controller, url);
                       await _updateCanGoBack();
                     },
                     onProgressChanged: (InAppWebViewController controller, int progress) {
@@ -480,6 +481,36 @@ class _WebPageState extends State<WebPage> {
         ),
       ),
     );
+  }
+
+  /// 门户应用详情页（appShow）需要再点一次「进入服务」才会跳转到业务系统，
+  /// 这里自动完成这一步，避免用户点进教务后停在详情页。
+  Future<void> _maybeEnterPortalApp(
+    InAppWebViewController controller,
+    WebUri? url,
+  ) async {
+    final String current = url?.toString() ?? '';
+    if (!current.contains('/appShow')) return;
+
+    const String js =
+        "(function(){var e=document.getElementById('ampDetailEnter');"
+        "if(e&&e.offsetParent!==null){e.click();return 'CLICKED';}"
+        "var n=document.querySelectorAll('div,button,a,span');"
+        "for(var i=0;i<n.length;i++){var t=(n[i].innerText||'').trim();"
+        "if(t==='进入服务'||t==='进入系统'){n[i].click();return 'CLICKED';}}"
+        "return 'NO';})()";
+
+    for (int i = 0; i < 4; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      try {
+        final WebUri? now = await controller.getUrl();
+        if (now == null || !now.toString().contains('/appShow')) return;
+        final dynamic result = await controller.evaluateJavascript(source: js);
+        if (result == 'CLICKED') return;
+      } catch (_) {
+        return;
+      }
+    }
   }
 
   InAppWebViewSettings _buildSettings() {

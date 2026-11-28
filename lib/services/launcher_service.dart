@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// 外部跳转与剪贴板封装。
+/// 外部跳转、微信分享与剪贴板封装。
 class LauncherService {
   const LauncherService._();
+
+  static const MethodChannel _channel = MethodChannel('njit_pocket/native');
 
   /// 用系统浏览器 / 对应 App 打开链接，失败返回 false。
   static Future<bool> openExternal(String rawUrl) async {
@@ -15,6 +17,40 @@ class LauncherService {
         return await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
       return await launchUrl(uri);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 直接调用微信发送文本；未安装微信时返回 false。
+  static Future<bool> shareToWeChat(String text) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'shareToWeChat',
+            <String, dynamic>{'text': text},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 打开系统分享面板。
+  static Future<void> shareText(String text) async {
+    try {
+      await _channel.invokeMethod<bool>(
+        'shareText',
+        <String, dynamic>{'text': text},
+      );
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  /// 直接打开微信客户端。
+  static Future<bool> openWeChat() async {
+    try {
+      return await _channel.invokeMethod<bool>('openWeChat') ?? false;
     } catch (_) {
       return false;
     }

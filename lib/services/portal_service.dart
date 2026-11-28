@@ -56,6 +56,12 @@ class PortalService {
   static const String portalUrl = 'https://ehallsdp.njit.edu.cn';
   static const String intranetPortalUrl = 'http://ehall.njit.edu.cn';
 
+  /// 信息门户里的应用 ID（来自门户「可用应用」列表）。
+  static const String jwglAppId = '5904538791462728';
+  static const String calendarAppId = '5632605728831874';
+
+  static String appShowUrl(String appId) => '$portalUrl/appShow?appId=$appId';
+
   static const String stateJs = r"""
 (function () {
   function visible(el) {
@@ -213,16 +219,16 @@ class PortalService {
     var h = a.href || '';
     if (t.indexOf(k) >= 0 || h.toLowerCase().indexOf('jwglxt') >= 0) add(t, h);
   }
-  var attrNodes = document.querySelectorAll('[appid], [data-appid], [data-app-id], [appshowurl], [data-url]');
+  var attrNodes = document.querySelectorAll('[amp-appid], [amp-url], [appid], [data-appid], [data-app-id], [appshowurl], [data-url]');
   for (var j = 0; j < attrNodes.length; j++) {
     var n = attrNodes[j];
-    var text = ((n.innerText || n.textContent || '') + ' ' + (n.title || '')).replace(/\s+/g, ' ').trim();
+    var text = ((n.innerText || n.textContent || '') + ' ' + (n.title || '') + ' ' + (n.getAttribute('amp-title') || '')).replace(/\s+/g, ' ').trim();
     if (text.length > 160) continue;
     if (text.indexOf(k) < 0) continue;
-    var appId = n.getAttribute('appid') || n.getAttribute('data-appid') || n.getAttribute('data-app-id');
-    var raw = n.getAttribute('appshowurl') || n.getAttribute('data-url') || '';
+    var appId = n.getAttribute('amp-appid') || n.getAttribute('appid') || n.getAttribute('data-appid') || n.getAttribute('data-app-id');
+    var raw = n.getAttribute('amp-url') || n.getAttribute('appshowurl') || n.getAttribute('data-url') || '';
     if (appId) add(text, location.origin + '/appShow?appId=' + encodeURIComponent(appId));
-    else if (raw) add(text, raw.indexOf('http') === 0 ? raw : location.origin + raw);
+    else if (raw) add(text, raw.indexOf('http') === 0 ? raw : location.origin + '/' + raw.replace(/^\//, ''));
   }
   return JSON.stringify(out);
 })(__KEY__)
@@ -278,6 +284,9 @@ class PortalService {
   /// 在门户首页里找到某个应用（如「教务系统」）的真实地址。
   /// 校外访问时这个地址是 WebVPN 生成的，无法写死，只能从门户页面里取。
   Future<String?> resolveAppUrl(String keyword) async {
+    // 已知门户应用直接走 appShow，省去逐页扫描，速度更快也更稳定。
+    if (keyword.contains('教务')) return appShowUrl(jwglAppId);
+
     return runHeadlessPage<String>(
       url: portalUrl,
       timeout: const Duration(seconds: 50),

@@ -55,11 +55,6 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    if (site.id == 'repair') {
-      await _openPortalApp(site, '报修');
-      return;
-    }
-
     Navigator.of(context).push(
       _route(
         site.requiresWeChat
@@ -108,28 +103,6 @@ class _HomePageState extends State<HomePage> {
           overrideUrl: result.url ?? PortalService.portalUrl,
         ),
       ),
-    );
-  }
-
-  /// 依赖信息门户登录态的系统（如智慧报修）：优先通过门户入口打开，
-  /// 取不到时退回原地址。
-  Future<void> _openPortalApp(Site site, String keyword) async {
-    final NavigatorState navigator = Navigator.of(context);
-    final AuthController auth = context.read<AuthController>();
-    final String fallback =
-        site.resolveUrl(onCampus: context.read<NetworkController>().onCampus);
-
-    if (!auth.isLoggedIn) {
-      navigator.push(_route(WebPage(site: site)));
-      return;
-    }
-
-    final ({String? url, bool cancelled}) result =
-        await _resolveWithDialog(keyword);
-    if (!mounted || result.cancelled) return;
-
-    navigator.push(
-      _route(WebPage(site: site, overrideUrl: result.url ?? fallback)),
     );
   }
 
