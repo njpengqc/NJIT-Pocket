@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/location_service.dart';
 import '../services/weather_service.dart';
 
 class WeatherController extends ChangeNotifier {
@@ -39,11 +39,11 @@ class WeatherController extends ChangeNotifier {
     _notify();
 
     try {
-      final Position? position = await _currentPosition();
+      final DeviceLocation? location = await LocationService.current();
       final WeatherData data = await WeatherService.instance.fetch(
-        latitude: position?.latitude,
-        longitude: position?.longitude,
-        deviceLocation: position != null,
+        latitude: location?.latitude,
+        longitude: location?.longitude,
+        deviceLocation: location != null,
       );
       _data = data;
       await _saveCache(data);
@@ -58,10 +58,7 @@ class WeatherController extends ChangeNotifier {
 
   Future<void> requestLocationPermission() async {
     try {
-      final LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        await Geolocator.requestPermission();
-      }
+      await LocationService.requestPermission();
     } catch (_) {
       // 权限不可用时使用默认位置。
     }
@@ -76,28 +73,6 @@ class WeatherController extends ChangeNotifier {
       // ignore
     }
     _notify();
-  }
-
-  Future<Position?> _currentPosition() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return null;
-      }
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: Duration(seconds: 8),
-        ),
-      );
-    } catch (_) {
-      return null;
-    }
   }
 
   Future<void> _loadCache() async {

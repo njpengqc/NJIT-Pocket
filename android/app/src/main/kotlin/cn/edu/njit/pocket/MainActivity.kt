@@ -1,10 +1,13 @@
 package cn.edu.njit.pocket
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -32,6 +35,7 @@ import javax.crypto.spec.GCMParameterSpec
 class MainActivity : FlutterActivity() {
     private var pendingSave: Pair<ByteArray, String>? = null
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     private val securePrefs by lazy {
         getSharedPreferences("njit_pocket_secrets", Context.MODE_PRIVATE)
@@ -54,6 +58,8 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "isVpnActive" -> result.success(isVpnActive())
+                    "requestLocationPermission" -> requestLocationPermission(result)
+                    "getLocation" -> result.success(currentLocation())
                     "saveImageToGallery" -> saveImage(call, result)
                     "shareToWeChat" -> result.success(
                         shareToWeChat(call.argument<String>("text").orEmpty()),
@@ -78,6 +84,66 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // ---------------------------------------------------------------- 定位
+
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestLocationPermission(result: MethodChannel.Result) {
+        if (hasLocationPermission()) {
+            result.success(true)
+            return
+        }
+        pendingLocationResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+            REQUEST_LOCATION,
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun currentLocation(): Map<String, Double>? {
+        if (!hasLocationPermission()) return null
+        return try {
+            val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            var best: Location? = null
+            for (provider in listOf(
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.GPS_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+            )) {
+                val location = try {
+                    manager.getLastKnownLocation(provider)
+                } catch (error: Exception) {
+                    null
+                }
+                val currentBest = best
+                if (location != null &&
+                    (currentBest == null || location.time > currentBest.time)
+                ) {
+                    best = location
+                }
+            }
+            best?.let {
+                mapOf("lat" to it.latitude, "lon" to it.longitude)
+            }
+        } catch (error: Exception) {
+            null
+        }
     }
 
     // ---------------------------------------------------------------- VPN
@@ -221,6 +287,15 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        if (requestCode == REQUEST_LOCATION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            pendingLocationResult?.success(granted)
+            pendingLocationResult = null
+            return
+        }
+
         if (requestCode != REQUEST_WRITE_STORAGE) return
 
         val data = pendingSave
@@ -321,5 +396,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val REQUEST_WRITE_STORAGE = 1001
+        private const val REQUEST_LOCATION = 1002
     }
 }
