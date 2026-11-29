@@ -437,7 +437,8 @@ JSON.stringify(window.__njitFetch || null)
   Future<String> _baseUrl({required bool onCampus}) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final String? cached = prefs.getString(_cacheKey(onCampus));
-    if (cached != null && cached.startsWith('http')) return cached;
+    if (cached != null && _usableBase(cached, onCampus)) return cached;
+    if (cached != null) await prefs.remove(_cacheKey(onCampus));
 
     // 先通过信息门户「教务系统」建立教务登录态，再取回可用的教务根地址。
     // 直接打开教务登录页会要求滑块验证，门户应用入口通常已完成单点登录。
@@ -470,9 +471,19 @@ JSON.stringify(window.__njitFetch || null)
     final int index = url.toLowerCase().indexOf('/jwglxt');
     if (index <= 0) return null;
     final String base = url.substring(0, index);
-    if (!base.startsWith('http')) return null;
+    if (!_usableBase(base, true)) return null;
     if (base.contains('login') || base.contains('authserver')) return null;
     return base;
+  }
+
+  /// 校外必须使用 WebVPN 地址；直接访问 jwjxnew 在校园网外不可达。
+  bool _usableBase(String base, bool onCampus) {
+    if (!base.startsWith('http')) return false;
+    if (base.toLowerCase().contains('login')) return false;
+    if (onCampus) return true;
+    return base.contains('/http/') ||
+        base.contains('casb.njit.edu.cn') ||
+        base.contains('webvpn');
   }
 
   ({int year, String term}) _academicTerm() {

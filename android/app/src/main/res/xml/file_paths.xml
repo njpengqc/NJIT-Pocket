@@ -4,4 +4,5 @@
     <!-- Dart 的 Directory.systemTemp 在 Android 上指向 code_cache，
          它不在 FileProvider 预置的 cache-path 里，必须单独放开。 -->
     <root-path name="code_cache" path="data/data/cn.edu.njit.pocket/code_cache" />
+    <root-path name="code_cache_user" path="data/user/0/cn.edu.njit.pocket/code_cache" />
 </paths>

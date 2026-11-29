@@ -287,8 +287,27 @@ class PortalService {
 
   Future<bool> isLoggedIn({bool intranet = false}) async {
     final PortalPageState? state = await probe(intranet: intranet);
-    if (state == null) return false;
-    return !state.isLoginPage;
+    if (state != null && !state.isLoginPage) return true;
+    // 校外通过 WebVPN 进入教务后，登录态可能只落在教务域名上，
+    // 此时门户探测会误判为未登录。
+    return _hasJwglSession();
+  }
+
+  Future<bool> _hasJwglSession() async {
+    try {
+      final List<Cookie> cookies = await CookieManager.instance().getCookies(
+        url: WebUri('http://jwjxnew.njit.edu.cn/jwglxt/'),
+      );
+      for (final Cookie cookie in cookies) {
+        if (cookie.name == 'JSESSIONID' &&
+            (cookie.value ?? '').isNotEmpty) {
+          return true;
+        }
+      }
+    } catch (_) {
+      // ignore
+    }
+    return false;
   }
 
   /// 在门户首页里找到某个应用（如「教务系统」）的真实地址。
@@ -582,7 +601,29 @@ class PortalService {
       credentials: 'include',
       redirect: 'follow'
     });
-    window.__njitApp = {done:true, url:response.url, error:''};
+    var rewritten = '';
+    try {
+      var link = document.createElement('a');
+      link.href = target;
+      document.body.appendChild(link);
+      rewritten = link.href;
+      document.body.removeChild(link);
+    } catch (e) {}
+    // WebVPN 会改写请求地址，performance 里记录的是真正访问的 URL。
+    var entries = performance.getEntriesByType('resource');
+    for (var i = entries.length - 1; i >= 0; i--) {
+      var name = entries[i].name || '';
+      if (name.indexOf('jziotlogin') >= 0 || name.indexOf('/jwglxt') >= 0) {
+        rewritten = name;
+        break;
+      }
+    }
+    window.__njitApp = {
+      done:true,
+      url: rewritten || response.url,
+      responseUrl: response.url,
+      error:''
+    };
   } catch (e) {
     window.__njitApp = {done:true, url:'', error:String(e)};
   }
