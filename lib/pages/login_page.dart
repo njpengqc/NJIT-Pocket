@@ -6,6 +6,8 @@ import '../models/site.dart';
 import '../services/credential_store.dart';
 import '../services/portal_service.dart';
 import '../state/auth_controller.dart';
+import '../state/jwgl_controller.dart';
+import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'web_page.dart';
 
@@ -110,6 +112,9 @@ class _LoginPageState extends State<LoginPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('登录成功')),
         );
+        context.read<JwglController>().autoRefresh(
+              onCampus: context.read<NetworkController>().onCampus,
+            );
         Navigator.of(context).pop(true);
         break;
       case PortalLoginOutcome.needCaptcha:

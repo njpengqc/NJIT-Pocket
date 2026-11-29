@@ -48,6 +48,23 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openSite(Site site) async {
+    if (site.comingSoon) {
+      showDialog<void>(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: const Text('敬请期待'),
+          content: Text('${site.name}功能正在准备中，后续版本开放。'),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     context.read<SettingsController>().setLastSite(site.id);
 
     if (site.kind == SiteKind.calendar) {

@@ -13,7 +13,7 @@ class SettingsController extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   Set<String> _favorites = <String>{};
   String? _lastSiteId;
-  bool _previewUpdates = true;
+  bool _previewUpdates = false;
   bool _loaded = false;
 
   ThemeMode get themeMode => _themeMode;
@@ -35,7 +35,7 @@ class SettingsController extends ChangeNotifier {
       _themeMode = _decodeThemeMode(prefs.getString(_kThemeMode));
       _favorites = (prefs.getStringList(_kFavorites) ?? <String>[]).toSet();
       _lastSiteId = prefs.getString(_kLastSite);
-      _previewUpdates = prefs.getBool(_kPreviewUpdates) ?? true;
+      _previewUpdates = prefs.getBool(_kPreviewUpdates) ?? false;
     } catch (_) {
       // 读取失败时退回默认配置，不阻塞启动。
     }

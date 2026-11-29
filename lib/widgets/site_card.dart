@@ -24,7 +24,9 @@ class SiteCard extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
 
     final List<Widget> badges = <Widget>[
-      if (site.requiresWeChat)
+      if (site.comingSoon)
+        const _Tag(label: '待开放', color: Color(0xFF6B7280)),
+      if (site.requiresWeChat && !site.comingSoon)
         const _Tag(label: '微信专属', color: Color(0xFF07C160)),
       if (site.viaPortal) _Tag(label: '需门户登录', color: scheme.primary),
       if (site.hasDualUrl) _Tag(label: '内外网自动', color: scheme.tertiary),

@@ -33,11 +33,11 @@ void main() {
     );
   });
 
-  test('微信专属入口已正确标记', () {
-    for (final String id in <String>['ecard', 'message', 'sports']) {
-      expect(Sites.byId(id)!.requiresWeChat, isTrue, reason: '$id 应标记微信专属');
+  test('待开放入口已正确标记', () {
+    for (final String id in <String>['ecard', 'sports']) {
+      expect(Sites.byId(id)!.comingSoon, isTrue, reason: '$id 应为待开放');
     }
-    expect(Sites.byId('calendar')!.requiresWeChat, isFalse);
+    expect(Sites.byId('message'), isNull);
   });
 
   test('校历使用图片查看器，学习通通知使用原生页面，其余入口走内置浏览器', () {

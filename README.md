@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.3%20Preview-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.5-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
 </p>
@@ -20,7 +20,7 @@
 
 ## 简介
 
-NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历、报修、一卡通、消息中心、
+NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历、报修、一卡通、
 体育场馆、学习通、VPN 说明，以及课表、天气和校园信息。
 
 - 内置浏览器共享登录态，登录一次即可在门户、教务等系统间复用；
@@ -34,7 +34,7 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 
 | 模块 | 能力 |
 | --- | --- |
-| 入口 | 9 个校园服务，搜索、置顶、最近访问 |
+| 入口 | 8 个校园服务，搜索、置顶、最近访问 |
 | 登录 | 信息门户原生登录、验证码刷新、密码安全保存、登录过期提醒 |
 | 网络 | 私有地址 / VPN / 外网三级判断，可手动强制内网或外网 |
 | 教务 | 校内从门户应用进入；校外走 WebVPN |
@@ -44,7 +44,7 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 | 天气 | 定位或江宁校区默认位置，实时温度与气象预警 |
 | VPN | 账号准备、服务器 / 端口复制、EnAPP 启动、连接检测 |
 | 信息 | 天气详情、学习通动态、教务考试安排 |
-| 我的 | 教务学籍信息、账号、设置入口与反馈 |
+| 我的 | 教务学籍信息、培养方案、账号、设置入口与反馈 |
 | 更新 | 预览版 / 正式版、GitHub 镜像测速与自动选择 |
 
 ## 页面结构
@@ -66,9 +66,8 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 | 教务系统 | `jwjxnew.njit.edu.cn` | 门户单点登录，校外 WebVPN |
 | 校历 | `jwc.njit.edu.cn/jxrl/xxxl.htm` | 图片查看器 |
 | 智慧报修 | `baoxiu.njit.edu.cn` | 使用校内门户登录态 |
-| 校园一卡通 | `ecardoffline.njit.edu.cn` | 微信 / 企业微信授权 |
-| 消息中心 | `mess.njit.edu.cn` | 微信 / 企业微信授权 |
-| 体育场馆 | `booking.njit.edu.cn` | 微信 / 企业微信授权 |
+| 校园一卡通 | `ecardoffline.njit.edu.cn` | 待开放 |
+| 体育场馆 | `booking.njit.edu.cn` | 待开放 |
 | 学习通 | `notice.chaoxing.com` 等 | 作业 / 考试 / 通知只读 |
 | VPN 访问 | `ensdp.njit.edu.cn` | 校外访问说明与 EnAPP |
 
@@ -137,9 +136,10 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 
 ### 更新
 
-- 正式版 / 预览版双通道，预览版构建默认检查预览通道；
-- 已是最新时提供「重新安装最新版本」；有新版本时只提示升级；
-- 检查 GitHub Releases，并对官方源与国内镜像测速，自动选择最快可用镜像；
+- 正式版 / 预览版双通道；
+- 检查时只判断版本；已是最新时提供「重新安装当前版本」，有新版本时提供「升级」；
+- 选择重新安装或升级后，再选择「直接下载（测试）」或「浏览器下载」；
+- 直接下载时才测试镜像并自动选择最快线路；
 - **应用内下载 APK 并调起系统安装器**，无需跳转浏览器；使用系统 PackageInstaller，不申请安装未知应用权限；
 - 更新日志内置于 App，可离线查看。
 
@@ -199,7 +199,7 @@ GitHub Actions 会在推送 `main` 时构建 APK / AAB；配置签名 Secrets �
 
 ## 已知限制
 
-1. **微信专属页面**只能在微信内置浏览器完成授权；
+1. **待开放入口**（一卡通、体育场馆）点击只提示敬请期待；
 2. **VPN 隧道**由 EnAPP 建立，App 不包含专有协议；
 3. **WakeUp 口令导入**依赖公开适配脚本与 WakeUp 服务，接口变化时可能需要更新适配脚本；
 4. **学籍信息**尚未接入教务，页面为后续预留；

@@ -7,6 +7,7 @@ import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
 import 'settings_page.dart';
+import 'training_plan_page.dart';
 
 /// 我的：学生个人信息；设置移到右上角入口。
 class ProfilePage extends StatefulWidget {
@@ -236,6 +237,17 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
             ),
+          const SizedBox(height: 10),
+          _LinkTile(
+            icon: Icons.description_outlined,
+            title: '培养方案',
+            subtitle: '查看教务培养方案与课程要求',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const TrainingPlanPage(),
+              ),
+            ),
+          ),
           const SizedBox(height: 22),
           _LinkTile(
             icon: Icons.settings_rounded,

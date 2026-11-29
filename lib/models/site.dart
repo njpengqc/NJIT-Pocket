@@ -40,6 +40,7 @@ class Site {
     this.extranetUrl,
     this.requiresWeChat = false,
     this.viaPortal = false,
+    this.comingSoon = false,
     this.kind = SiteKind.web,
     this.note,
   });
@@ -73,6 +74,9 @@ class Site {
 
   /// 该站点需要先在信息门户完成登录。
   final bool viaPortal;
+
+  /// 功能尚未开放，点击只提示「敬请期待」。
+  final bool comingSoon;
 
   /// 打开方式。
   final SiteKind kind;

@@ -6,6 +6,7 @@ import 'pages/main_shell.dart';
 import 'pages/onboarding_page.dart';
 import 'services/cookie_service.dart';
 import 'state/auth_controller.dart';
+import 'state/jwgl_controller.dart';
 import 'state/network_controller.dart';
 import 'state/settings_controller.dart';
 import 'state/weather_controller.dart';
@@ -59,6 +60,12 @@ class _NjitPocketAppState extends State<NjitPocketApp>
 
     context.read<WeatherController>().load();
     await auth.ensureSession(intranet: network.onCampus);
+    if (!mounted) return;
+    if (auth.isLoggedIn) {
+      context.read<JwglController>().autoRefresh(
+            onCampus: network.onCampus,
+          );
+    }
   }
 
   @override

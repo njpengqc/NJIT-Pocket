@@ -180,8 +180,51 @@ class JwglService {
 })();
 ''';
 
-  static const String _timetableJs = '''
+  static const String _trainingJs = '''
 (function(){
+  var el = document.querySelector('#content_xsxxgl_pyfaxx');
+  return JSON.stringify({
+    text: el ? (el.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim() : ''
+  });
+})();
+''';
+
+  static const String _termJs = '''
+(function(){
+  var now = new Date();
+  var year = now.getFullYear();
+  var month = now.getMonth() + 1;
+  var start = month >= 8 ? year : year - 1;
+  var term = (month >= 8 || month === 1) ? '3' : '12';
+  var academic = start + '-' + (start + 1);
+  function setSelect(selector, matcher){
+    var el = document.querySelector(selector);
+    if (!el || !el.options) return false;
+    for (var i = 0; i < el.options.length; i++) {
+      var text = (el.options[i].text || '').trim();
+      var value = (el.options[i].value || '').trim();
+      if (matcher(text, value)) {
+        el.value = value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+    }
+    return false;
+  }
+  setSelect('#xnm', function(text, value){
+    return text.indexOf(academic) >= 0 || text.indexOf(String(start)) >= 0;
+  });
+  setSelect('#xqm', function(text, value){
+    if (value === term) return true;
+    if (term === '3') return text === '1' || text.indexOf('第一') >= 0 || text.indexOf('秋') >= 0;
+    return text === '2' || text.indexOf('第二') >= 0 || text.indexOf('春') >= 0;
+  });
+  var button = document.querySelector('#search_btn, #btn_cx, button[name="search"], #btn_search');
+  if (button) button.click();
+})();
+''';
+
+  static const String _timetableJs = '''(function(){
   var out = [];
   document.querySelectorAll('#kblist_table tbody[id^="xq_"]').forEach(function(tbody){
     var day = parseInt(tbody.id.substring(3), 10);
@@ -241,6 +284,7 @@ class JwglService {
     required String path,
     required String script,
     required bool onCampus,
+    String? preScript,
   }) async {
     final String base = await _baseUrl(onCampus: onCampus);
     final String url = '$base$path';
@@ -248,6 +292,10 @@ class JwglService {
       url: url,
       timeout: const Duration(seconds: 55),
       action: (InAppWebViewController controller) async {
+        if (preScript != null) {
+          await controller.evaluateJavascript(source: preScript);
+          await Future<void>.delayed(const Duration(milliseconds: 1800));
+        }
         for (int i = 0; i < 10; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 700));
           final dynamic result =
@@ -323,13 +371,28 @@ class JwglService {
     return profile;
   }
 
+  Future<String> fetchTrainingPlan({required bool onCampus}) async {
+    final String? raw = await _extract(
+      path: profilePath,
+      script: _trainingJs,
+      onCampus: onCampus,
+    );
+    final dynamic decoded = jsonDecode(raw!);
+    if (decoded is! Map) throw JwglException('培养方案格式异常');
+    final String text = (decoded['text'] ?? '').toString().trim();
+    if (text.isEmpty) {
+      throw JwglException('未读取到培养方案内容');
+    }
+    return text;
+  }
+
   Future<List<JwglTimetableCourse>> fetchTimetable({
     required bool onCampus,
-  }) async {
-    final String? raw = await _extract(
+  }) async {    final String? raw = await _extract(
       path: timetablePath,
       script: _timetableJs,
       onCampus: onCampus,
+      preScript: _termJs,
     );
     final dynamic decoded = jsonDecode(raw!);
     if (decoded is! List) throw JwglException('课表数据格式异常');

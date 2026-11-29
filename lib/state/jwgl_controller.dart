@@ -11,16 +11,25 @@ class JwglController extends ChangeNotifier {
 
   List<ExamInfo> _exams = <ExamInfo>[];
   StudentProfile? _profile;
+  String? _trainingPlan;
   bool _loadingExams = false;
   bool _loadingProfile = false;
+  bool _loadingTraining = false;
   String? _examError;
   String? _profileError;
+  String? _trainingError;
   bool _disposed = false;
 
   List<ExamInfo> get exams =>
       _exams.where((ExamInfo exam) => exam.upcoming).toList();
 
   StudentProfile? get profile => _profile;
+
+  String? get trainingPlan => _trainingPlan;
+
+  bool get loadingTraining => _loadingTraining;
+
+  String? get trainingError => _trainingError;
 
   bool get loadingExams => _loadingExams;
 
@@ -80,8 +89,7 @@ class JwglController extends ChangeNotifier {
   Future<void> loadProfile({
     required bool onCampus,
     bool force = false,
-  }) async {
-    if (_loadingProfile) return;
+  }) async {    if (_loadingProfile) return;
     if (!force && _profile != null) return;
     _loadingProfile = true;
     _profileError = null;
@@ -96,6 +104,37 @@ class JwglController extends ChangeNotifier {
       _loadingProfile = false;
       _notify();
     }
+  }
+
+  Future<void> loadTrainingPlan({required bool onCampus}) async {
+    if (_loadingTraining) return;
+    _loadingTraining = true;
+    _trainingError = null;
+    _notify();
+    try {
+      _trainingPlan =
+          await JwglService.instance.fetchTrainingPlan(onCampus: onCampus);
+    } catch (error) {
+      _trainingError = error.toString();
+    } finally {
+      _loadingTraining = false;
+      _notify();
+    }
+  }
+
+  Future<void> autoRefresh({required bool onCampus}) async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final int last = prefs.getInt('jwgl_auto_refresh_at') ?? 0;
+    final DateTime now = DateTime.now();
+    if (now.millisecondsSinceEpoch - last <
+        const Duration(minutes: 5).inMilliseconds) {
+      return;
+    }
+    await prefs.setInt('jwgl_auto_refresh_at', now.millisecondsSinceEpoch);
+    await Future.wait(<Future<void>>[
+      loadExams(onCampus: onCampus, force: true),
+      loadProfile(onCampus: onCampus, force: true),
+    ]);
   }
 
   void _notify() {
