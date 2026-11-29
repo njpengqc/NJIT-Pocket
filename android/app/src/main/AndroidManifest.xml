@@ -52,6 +52,7 @@
 
     <!-- Android 11+ 需要声明可查询的 intent，外部跳转（浏览器 / 微信 / 拨号 / 邮件）才能正常工作。 -->
     <queries>
+        <package android:name="com.Enlink.sdp" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

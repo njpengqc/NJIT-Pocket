@@ -20,6 +20,7 @@ class _VpnPageState extends State<VpnPage> {
   static const String _downloadUrl =
       'https://ensdp.njit.edu.cn/enlink/static/download/index.html';
   static const List<String> _packages = <String>[
+    'com.Enlink.sdp',
     'com.sangfor.enapp',
     'com.sangfor.enagent',
     'com.sangfor.vpn.client.phone',

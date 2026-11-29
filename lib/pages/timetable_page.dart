@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/file_service.dart';
 import '../services/timetable_service.dart';
+import '../services/wakeup_service.dart';
 import '../theme/app_theme.dart';
 
 /// 课表：兼容 NexioSchedule 导出的 JSON，本地保存并支持周次切换。
@@ -140,6 +141,100 @@ class _TimetablePageState extends State<TimetablePage> {
     }
   }
 
+  Future<void> _importWakeUp() async {
+    final TextEditingController controller = TextEditingController();
+    final String? text = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('导入 WakeUp 课表'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                '粘贴 WakeUp 分享的整段口令文本，App 会自动提取口令并解析。',
+                style: TextStyle(fontSize: 11.5, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                maxLines: 4,
+                style: const TextStyle(fontSize: 12, height: 1.4),
+                decoration: const InputDecoration(
+                  hintText: '例如：你的分享口令为 xxxxxxxx',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () async {
+              final ClipboardData? clipboard =
+                  await Clipboard.getData(Clipboard.kTextPlain);
+              if (clipboard?.text != null) controller.text = clipboard!.text!;
+            },
+            child: const Text('粘贴'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('导入'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (text == null || text.trim().isEmpty || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                '正在连接 WakeUp 并解析课表，请稍候…',
+                style: TextStyle(fontSize: 12, height: 1.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final int count = await WakeUpService.instance.import(text);
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已从 WakeUp 导入 $count 门课程')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('WakeUp 导入失败：$error')),
+      );
+    }
+  }
+
   Future<void> _clear() async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -173,10 +268,26 @@ class _TimetablePageState extends State<TimetablePage> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         actions: <Widget>[
-          IconButton(
+          PopupMenuButton<String>(
             tooltip: '导入课表',
-            onPressed: _import,
             icon: const Icon(Icons.upload_file_rounded, size: 21),
+            onSelected: (String value) {
+              if (value == 'wakeup') {
+                _importWakeUp();
+              } else {
+                _import();
+              }
+            },
+            itemBuilder: (BuildContext context) => const <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'json',
+                child: Text('导入 NexioSchedule JSON'),
+              ),
+              PopupMenuItem<String>(
+                value: 'wakeup',
+                child: Text('导入 WakeUp 口令'),
+              ),
+            ],
           ),
           if (_data != null)
             IconButton(
@@ -226,6 +337,12 @@ class _TimetablePageState extends State<TimetablePage> {
           onPressed: _import,
           icon: const Icon(Icons.file_open_rounded, size: 18),
           label: const Text('导入 NexioSchedule 课表'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _importWakeUp,
+          icon: const Icon(Icons.sync_rounded, size: 18),
+          label: const Text('从 WakeUp 口令导入'),
         ),
         const SizedBox(height: 18),
         Container(
