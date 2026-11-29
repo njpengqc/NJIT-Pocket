@@ -14,6 +14,7 @@ import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/site_card.dart';
 import 'calendar_page.dart';
+import 'chsi_page.dart';
 import 'login_page.dart';
 import 'notice_page.dart';
 import 'settings_page.dart';
@@ -83,6 +84,13 @@ class _HomePageState extends State<HomePage> {
 
     if (site.id == 'jwgl') {
       await _openJwgl(site);
+      return;
+    }
+
+    if (site.id == 'chsi') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const ChsiPage()),
+      );
       return;
     }
 

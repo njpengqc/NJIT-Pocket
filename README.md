@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.5-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.6-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
 </p>

@@ -32,6 +32,16 @@ class Sites {
           '自动取回 WebVPN 地址（casb.njit.edu.cn/http/webvpn...），因此需要先登录信息门户。',
     ),
     Site(
+      id: 'chsi',
+      name: '学信网 · 学籍查询',
+      summary: '学籍、学历与在线验证报告',
+      category: SiteCategory.study,
+      icon: Icons.verified_user_rounded,
+      colors: <Color>[Color(0xFF1D4ED8), Color(0xFF3B82F6)],
+      url: 'https://my.chsi.com.cn/archive/index.action',
+      note: '学信网学籍查询需要登录学信档案账号，登录状态由学信网页面保存。',
+    ),
+    Site(
       id: 'calendar',
       name: '校历',
       summary: '按学年查看，图片可直接缩放',

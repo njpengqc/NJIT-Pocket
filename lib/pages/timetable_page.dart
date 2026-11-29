@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../services/file_service.dart';
 import '../services/jwgl_service.dart';
 import '../services/timetable_service.dart';
-import '../services/wakeup_service.dart';
 import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
 
-/// 课表：兼容 NexioSchedule 导出的 JSON，本地保存并支持周次切换。
+/// 课表：从教务系统导入，本地保存并支持周次切换。
 class TimetablePage extends StatefulWidget {
   const TimetablePage({super.key});
 
@@ -62,88 +59,6 @@ class _TimetablePageState extends State<TimetablePage> {
       _loading = false;
       _week = data?.currentWeek ?? 1;
     });
-  }
-
-  Future<void> _import() async {
-    final TextEditingController controller = TextEditingController();
-    final String? text = await showDialog<String>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('导入课表'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  '在 NexioSchedule 中导出 JSON 后粘贴到这里。',
-                  style: TextStyle(fontSize: 11.5, height: 1.5),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: controller,
-                  maxLines: 9,
-                  style: const TextStyle(fontSize: 11, height: 1.4),
-                  decoration: const InputDecoration(
-                    hintText: '{ "courses": [ ... ] }',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () async {
-                final String? file = await FileService.pickJsonFile();
-                if (file != null && file.isNotEmpty) {
-                  controller.text = file;
-                }
-              },
-              child: const Text('从文件'),
-            ),
-            TextButton(
-              onPressed: () async {
-                final ClipboardData? clipboard =
-                    await Clipboard.getData(Clipboard.kTextPlain);
-                if (clipboard?.text != null) {
-                  controller.text = clipboard!.text!;
-                }
-              },
-              child: const Text('粘贴'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.of(dialogContext).pop(controller.text),
-              child: const Text('导入'),
-            ),
-          ],
-        );
-      },
-    );
-    controller.dispose();
-    if (text == null || text.trim().isEmpty || !mounted) return;
-
-    try {
-      final int count = await TimetableService.instance.importJson(text);
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导入 $count 门课程')),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导入失败：$error')),
-      );
-    }
   }
 
   Future<void> _importFromJwgl() async {
@@ -219,6 +134,7 @@ class _TimetablePageState extends State<TimetablePage> {
           ),
         );
       }
+      final bool hadStartDate = _data?.startDate != null;
       await TimetableService.instance.save(
         TimetableData(
           courses: courses,
@@ -234,6 +150,9 @@ class _TimetablePageState extends State<TimetablePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('已从教务导入 ${courses.length} 门课程')),
       );
+      if (!hadStartDate) {
+        await _chooseStartDate();
+      }
     } catch (error) {
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
@@ -243,98 +162,45 @@ class _TimetablePageState extends State<TimetablePage> {
     }
   }
 
-  Future<void> _importWakeUp() async {
-    final TextEditingController controller = TextEditingController();
-    final String? text = await showDialog<String>(
+  /// 设置第 1 周的起始日期（自动对齐到周一）。
+  Future<void> _chooseStartDate() async {
+    final TimetableData? data = _data;
+    if (data == null) return;
+    final DateTime now = DateTime.now();
+    final DateTime initial =
+        data.startDate ?? TimetableService.semesterStart(now);
+    final DateTime? picked = await showDatePicker(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('导入 WakeUp 课表'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                '粘贴 WakeUp 分享的整段口令文本，App 会自动提取口令并解析。',
-                style: TextStyle(fontSize: 11.5, height: 1.5),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: controller,
-                maxLines: 4,
-                style: const TextStyle(fontSize: 12, height: 1.4),
-                decoration: const InputDecoration(
-                  hintText: '例如：你的分享口令为 xxxxxxxx',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () async {
-              final ClipboardData? clipboard =
-                  await Clipboard.getData(Clipboard.kTextPlain);
-              if (clipboard?.text != null) controller.text = clipboard!.text!;
-            },
-            child: const Text('粘贴'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('导入'),
-          ),
-        ],
+      initialDate: initial,
+      firstDate: DateTime(now.year - 1, 1, 1),
+      lastDate: now.add(const Duration(days: 120)),
+      helpText: '选择第 1 周的任意一天',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (picked == null || !mounted) return;
+
+    final DateTime monday = picked.subtract(
+      Duration(days: picked.weekday - DateTime.monday),
+    );
+    final DateTime start = DateTime(monday.year, monday.month, monday.day);
+    await TimetableService.instance.save(
+      TimetableData(
+        courses: data.courses,
+        startDate: start,
+        totalWeeks: data.totalWeeks,
       ),
     );
-    controller.dispose();
-    if (text == null || text.trim().isEmpty || !mounted) return;
-
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        content: Row(
-          children: <Widget>[
-            SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                '正在连接 WakeUp 并解析课表，请稍候…',
-                style: TextStyle(fontSize: 12, height: 1.5),
-              ),
-            ),
-          ],
+    await _load();
+    if (!mounted) return;
+    final DateTime end = start.add(const Duration(days: 6));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '第 1 周已设为 ${start.month}月${start.day}日—${end.month}月${end.day}日',
         ),
       ),
     );
-
-    try {
-      final int count = await WakeUpService.instance.import(text);
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已从 WakeUp 导入 $count 门课程')),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('WakeUp 导入失败：$error')),
-      );
-    }
   }
 
   Future<void> _addCourse() async {
@@ -462,7 +328,7 @@ class _TimetablePageState extends State<TimetablePage> {
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
         title: const Text('清空课表？'),
-        content: const Text('仅删除本机保存的课表，不影响 NexioSchedule 中的数据。'),
+        content: const Text('仅删除本机保存的课表，不影响教务系统中的数据。'),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -491,36 +357,25 @@ class _TimetablePageState extends State<TimetablePage> {
         ),
         actions: <Widget>[
           IconButton(
+            tooltip: '刷新课表',
+            onPressed: _importFromJwgl,
+            icon: const Icon(Icons.refresh_rounded, size: 21),
+          ),
+          IconButton(
+            tooltip: '从教务系统导入',
+            onPressed: _importFromJwgl,
+            icon: const Icon(Icons.upload_file_rounded, size: 21),
+          ),
+          if (_data != null)
+            IconButton(
+              tooltip: '设置第一周',
+              onPressed: _chooseStartDate,
+              icon: const Icon(Icons.event_rounded, size: 21),
+            ),
+          IconButton(
             tooltip: '添加课程',
             onPressed: _addCourse,
             icon: const Icon(Icons.add_rounded, size: 22),
-          ),
-          PopupMenuButton<String>(
-            tooltip: '导入课表',
-            icon: const Icon(Icons.upload_file_rounded, size: 21),
-            onSelected: (String value) {
-              if (value == 'wakeup') {
-                _importWakeUp();
-              } else if (value == 'jwgl') {
-                _importFromJwgl();
-              } else {
-                _import();
-              }
-            },
-            itemBuilder: (BuildContext context) => const <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'jwgl',
-                child: Text('从教务系统导入'),
-              ),
-              PopupMenuItem<String>(
-                value: 'json',
-                child: Text('导入 NexioSchedule JSON'),
-              ),
-              PopupMenuItem<String>(
-                value: 'wakeup',
-                child: Text('导入 WakeUp 口令'),
-              ),
-            ],
           ),
           if (_data != null)
             IconButton(
@@ -558,7 +413,7 @@ class _TimetablePageState extends State<TimetablePage> {
         ),
         const SizedBox(height: 6),
         Text(
-          '支持导入 NexioSchedule 导出的 JSON 课表，数据只保存在本机。',
+          '从教务系统导入本学期课表，数据只保存在本机。',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(
             height: 1.6,
@@ -567,15 +422,9 @@ class _TimetablePageState extends State<TimetablePage> {
         ),
         const SizedBox(height: 20),
         FilledButton.icon(
-          onPressed: _import,
-          icon: const Icon(Icons.file_open_rounded, size: 18),
-          label: const Text('导入 NexioSchedule 课表'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _importWakeUp,
-          icon: const Icon(Icons.sync_rounded, size: 18),
-          label: const Text('从 WakeUp 口令导入'),
+          onPressed: _importFromJwgl,
+          icon: const Icon(Icons.upload_file_rounded, size: 18),
+          label: const Text('从教务系统导入'),
         ),
         const SizedBox(height: 8),
         TextButton.icon(
@@ -592,8 +441,8 @@ class _TimetablePageState extends State<TimetablePage> {
             border: Border.all(color: AppTheme.borderColor(context)),
           ),
           child: Text(
-            '导出方法：在 NexioSchedule 中进入「数据与备份」→ 导出 / 分享课表 → 复制 JSON，'
-            '回到这里粘贴导入。',
+            '导入后可以点右上角日历图标设置第一周的起始日期，'
+            '例如 8 月 31 日—9 月 6 日为第 1 周；本周会按日期自动计算。',
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: 11,
               height: 1.6,
