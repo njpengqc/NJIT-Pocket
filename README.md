@@ -1,156 +1,202 @@
 # NJIT Pocket
 
-> 南京工程学院一站式校园入口 · 非官方客户端 · 当前版本 **1.0.1 (Test)**
+<p align="center">
+  <img src="store/app-icon-1024.png" width="120" alt="NJIT Pocket 图标">
+</p>
 
-把 `常用网址.txt` 里的 7 个常用站点收进一个 App：首页卡片直达，站内页面全部用内置浏览器打开，
-登录一次即可在不同系统间共享登录态；同时针对「校园内网 / 校外网络」「微信专属页面」做了自动处理。
+<p align="center">
+  <strong>南京工程学院 · 一站式校园入口</strong><br>
+  非官方客户端 · Flutter · Android 6.0+
+</p>
 
-技术栈是 **Flutter**，一套 Dart 代码即可编译 Android 与 iOS，后续可平滑迁移到鸿蒙。
+<p align="center">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.1%20(Test)-blue">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
+  <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
+</p>
 
-![App 图标](store/app-icon-1024.png)
+> NJIT Pocket 是由学生开发的**非官方**客户端，与南京工程学院官方无关。
+> 所有页面与数据均来自学校各官方业务系统，应用不收集、不上传任何个人信息。
 
-## 收录的入口
+---
+
+## 这是什么
+
+把常用的校园服务收进一个 App：信息门户、教务、校历、智慧报修、一卡通、消息中心、
+体育场馆预约，以及学习通的作业 / 考试 / 通知。
+
+- 站内页面全部用**内置浏览器**打开，登录一次即可在不同系统间共享登录态；
+- 自动判断**校园内网 / 校外网络**，校外通过信息门户的 WebVPN 打开教务；
+- 校历直接解析成图片查看，可缩放、可保存；
+- 微信专属服务提供「发送到微信 / 打开微信」的引导，而不是白屏；
+- 学习通只读作业、考试、通知，手动刷新、本地缓存，不做后台定时任务。
+
+## 功能一览
+
+| 模块 | 能力 |
+| --- | --- |
+| 校园入口 | 8 个常用服务卡片直达，支持搜索、置顶、最近访问 |
+| 信息门户登录 | 原生输入框登录，验证码直接在 App 内显示与刷新，密码可选安全保存 |
+| 网络判断 | 私有地址 / VPN / 外网门户三级判断，可手动指定内网或外网 |
+| 教务系统 | 校内直连；校外从门户「教务系统新」入口进入，自动点击「进入服务」 |
+| 校历 | 识别学年 / 学期，正文大图查看，双指缩放、双击放大，保存到相册 |
+| 学习通 | 作业、考试、通知合并展示；临期标红；已交 / 已结束自动隐藏 |
+| 微信专属服务 | 一键发送到微信、打开微信、复制链接，在微信内完成授权 |
+| 外观 | 浅色 / 深色 / 跟随系统，卡片式首页，品牌图标与启动图 |
+
+## 支持的服务
 
 | 入口 | 地址 | 说明 |
 | --- | --- | --- |
-| 信息门户 | `ehall.njit.edu.cn`（校内）/ `ehallsdp.njit.edu.cn`（校外） | 按当前网络自动选择 |
-| 教务系统 | `jwjxnew.njit.edu.cn/jwglxt/...` | 需先在信息门户登录（单点登录） |
-| 校历 | `jwc.njit.edu.cn/jxrl/xxxl.htm` | 直接打开 |
-| 智慧报修 | `baoxiu.njit.edu.cn/mnjitrepair/index` | 直接打开 |
+| 信息门户 | `ehall.njit.edu.cn`（校内）/ `ehallsdp.njit.edu.cn`（校外） | App 内登录，按网络自动选择地址 |
+| 教务系统 | `jwjxnew.njit.edu.cn/jwglxt/...` | 依赖门户单点登录，校外走 WebVPN |
+| 校历 | `jwc.njit.edu.cn/jxrl/xxxl.htm` | 解析为图片，在 App 内查看 |
+| 智慧报修 | `baoxiu.njit.edu.cn/mnjitrepair/index` | 使用门户登录态打开 |
 | 校园一卡通 | `ecardoffline.njit.edu.cn/...` | 微信 / 企业微信专属 |
 | 消息中心 | `mess.njit.edu.cn/dist/?code=...` | 微信 / 企业微信专属 |
 | 体育场馆预约 | `booking.njit.edu.cn/sport/client/#/home` | 微信 / 企业微信授权登录 |
+| 学习通 | `notice.chaoxing.com` 等 | 作业 / 考试 / 通知只读，手动刷新 |
 
-站点配置集中在 [`lib/data/sites.dart`](lib/data/sites.dart)，学校调整域名时只改这一处。
+入口配置集中在 [`lib/data/sites.dart`](lib/data/sites.dart)，学校调整域名时只需改这一处。
 
-## 最快拿到 APK
+---
 
-这台电脑上没有 Flutter / Android SDK，所以工程里内置了两条出包路径：
+## 实现亮点
 
-1. **GitHub Actions（推荐，零本地环境）**：把整个目录推到 GitHub 仓库，进入
-   `Actions → Android Build → Run workflow`，等 3～5 分钟，在 Artifacts 里下载
-   `njit-pocket-apk`，传到手机即可安装。工作流已写好，不需要改动。
-2. **本地 Flutter**：装好 Flutter 3.24.5 + JDK 17 + Android SDK 34 后，按下面
-   「快速开始」执行两条命令即可。
+### 1. 内外网判断
 
-## 已实现的能力
-
-### 1. 内外网自动切换
-不再用「能不能打开 ehall」判断内网——信息门户在校外也能访问，会把 4G/5G 和其他 WiFi
-全部误判成内网。现在按下面的顺序判断：
+不再用「能否打开 ehall」判断内网——信息门户在校外也能访问，会把 4G/5G 和其他 WiFi
+全部误判成内网。现在的判断顺序：
 
 1. 校园内网域名（`ehall.njit.edu.cn`、`jwjxnew.njit.edu.cn`）是否解析到
    `10/8`、`172.16/12`、`192.168/16` 等私有地址；
-2. 检测到 VPN 时，再直接探测只在校园网可达的教务内网地址，连通即视为「通过 VPN 连上校园网」；
-3. 否则探测外网门户 `https://ehallsdp.njit.edu.cn` 判断校外网络；
-4. 都不通则视为断网。
+2. 检测到 VPN 时，直接探测只在校园网可达的教务内网地址；
+3. 否则探测外网门户 `https://ehallsdp.njit.edu.cn`；
+4. 都不可用则视为断网。
 
-设置页提供「自动 / 强制内网 / 强制外网」三种判断方式，并显示本次判断的依据（例如
-`ehall.njit.edu.cn 解析到内网地址 10.12.3.4`、`检测到 VPN，且教务内网地址可达`），
-误判时可以手动兜底。首页顶部的网络状态胶囊可随时重新检测。
+设置页提供「自动 / 强制内网 / 强制外网」，并显示本次判断依据；首页网络状态胶囊可随时重测。
 
-### 2. 内置信息门户登录
-首页的「登录信息门户」用原生输入框输入学号 / 密码。App 会把门户加载到一个不可见的
-WebView 里，由原生输入框把凭据填入学校统一身份认证页面并提交——密码仍然走学校页面
-自身的加密逻辑，不需要逆向 CAS 的加密算法。
+### 2. 信息门户登录
 
-- 首次登录遇到验证码时，验证码图片会直接显示在登录页，点击可刷新，输入后即可登录，**不需要进网页**；
-- 「记住密码」默认开启，密码使用 Android Keystore 的 AES-GCM 加密保存在本地
-  （iOS 端暂未实现原生安全存储，会退化为不保存密码），下次打开 App 自动登录；
-- 设置页可以查看登录状态、退出登录并清除已保存的密码。
+- 原生输入框输入学号 / 密码，App 在隐藏 WebView 中把凭据填入学校统一身份认证页面并提交；
+- 密码仍由学校页面自身加密，App 不需要逆向 CAS 加密算法；
+- 验证码图片直接显示在登录页，点击可刷新；
+- 可勾选「记住密码」，密码使用 **Android Keystore（AES-GCM）** 加密保存在本机；
+- 登录状态通过 Cookie 持久化，App 退到后台时主动 `flush`，重启后自动恢复。
 
-### 3. 教务系统（校外 WebVPN）
-校内直接打开教务地址；校外时，App 从信息门户的「教务系统新」应用入口
-（`appShow?appId=5904538791462728`）进入，并自动点击详情页的「进入服务」，
-由学校 WebVPN 完成跳转。入口地址保存在 App 内，不再依赖逐页扫描。
+### 3. 教务系统
 
-### 4. 校历直接看图
-校历不再当网页打开：App 在后台读取教务处校历页面，识别页面里的学年 / 学期条目，
-首次解析成功后会把网址缓存到本地，之后直接按保存的网址解析图片。默认选中当前学年，
-也可以切换其他时间段；随后解析出校历图片，在 App 内用图片查看器展示，
-支持双指缩放、双击放大、多张左右滑动，并可一键保存当前图片或全部图片到相册。
-解析失败时提供「在网页中查看」兜底。
+校内直接打开教务地址。校外时：
 
-### 5. 登录态持久化与共享
-所有站点共用同一个系统 WebView Cookie 容器，登录一次即可在门户、教务等系统间复用。
-登录成功和 App 退到后台时会主动调用系统 `CookieManager.flush()` 把 Cookie 写入磁盘，
-重启 App 后登录态仍然有效；如果 Cookie 失效但保存了密码，会自动静默重新登录一次。
-设置页提供「清除登录数据」（Cookie + WebStorage + 已保存密码）。
+1. 打开信息门户的「教务系统新」应用（`appShow?appId=5904538791462728`）；
+2. 自动点击详情页的「进入服务」；
+3. 捕获门户打开的新窗口 / 跳转地址，由学校 WebVPN 进入教务。
 
-### 6. 微信专属页面的降级方案
-校园一卡通、消息中心、场馆预约使用微信网页授权，微信会校验请求来源，
-第三方 App 的 WebView 无法完成授权（任何客户端都绕过不了）。
-这三个入口进入的是**引导页**：提供「发送到微信」（直接调起微信发送链接）、
-「打开微信」和「复制链接」，在微信聊天里点开链接即可在微信内置浏览器完成授权，
-不再依赖二维码。
+如果门户改版导致无法自动打开，会回退到门户首页，可手动点击「教务系统」。
 
-### 7. 首页与主题
-卡片式首页（渐变色图标、一句话说明、状态标签）、搜索过滤、长按 / 星标置顶、
-登录状态卡片、「继续访问」最近入口、浅色 / 深色 / 跟随系统三种主题，以及品牌图标、启动图。
-网页右上角提供关闭按钮，不需要一路返回到首页。
+### 4. 校历
 
-### 9. 学习通（作业 / 考试 / 通知）
-内置「学习通」入口，把**作业、考试、通知合并**成一个列表，可按类别筛选：
-- 作业只显示未完成的；考试跳过已结束和已交卷的；通知正常展示；
-- 距离截止不足 24 小时的作业 / 考试会加红加粗，并显示剩余时间；
-- 首次使用时输入学习通手机号 / 学号与密码（Android Keystore 加密保存），之后打开即可查看本地缓存；
-- 只在**手动刷新**时访问学习通，不会后台定时抓取；刷新有冷静期（默认 5 分钟，可设 1/5/15/30 分钟），
-  超过 6 小时未更新会提示数据可能过期；
-- 如果老师给课程开启了**人脸识别**，作业、考试与通知可能无法同步，页面会明确提示，需前往学习通查看。
+- 后台读取教务处校历页，识别学年 / 学期条目并缓存网址；
+- 默认选中当前学年，可切换其他时间段；
+- 只提取正文区域的最大图片，过滤 logo、图标与横幅；
+- 支持双指缩放、双击放大、多张左右滑动，保存当前或全部图片到相册。
 
-### 10. 下载与外部跳转
-- `tel:`、`mailto:`、`weixin://`、`alipays://`、`intent://` 等非 HTTP 链接交给系统处理；
-- 无法唤起时自动复制链接并提示；
-- WebView 触发文件下载时弹窗展示文件名 / 大小，可选择「用系统下载」或「复制链接」；
-- 每个页面都支持刷新、复制链接、用浏览器打开、手势/按钮前进后退、返回键逐级回退。
+### 5. 学习通
+
+- 作业、考试、通知**合并为一个列表**，可按类别筛选；
+- 距离截止 ≤24 小时的条目标题与剩余时间**红色加粗**；
+- 已交作业、已结束或已交卷考试自动隐藏；
+- 首次登录保存账号（Android Keystore），之后复用 Cookie；
+- **只在手动刷新时访问学习通**，不会后台定时抓取；
+- 刷新冷静期可设为 1 / 5 / 15 / 30 分钟（默认 5 分钟），超过 6 小时未更新会提示数据可能过期；
+- 如果课程启用了**人脸识别**，作业 / 考试 / 通知可能无法同步，页面会明确提示。
+
+### 6. 微信专属服务
+
+一卡通、消息中心、场馆预约依赖微信网页授权，任何第三方 App 的 WebView 都无法完成授权。
+因此这三个入口进入引导页，提供：
+
+- **发送到微信**：直接调起微信发送链接；
+- **打开微信**：跳转微信客户端；
+- **复制链接**：手动粘贴到聊天或文件传输助手。
+
+在微信聊天里点开链接，即可在微信内置浏览器完成授权。
+
+### 7. 登录态共享与隐私
+
+- 所有站点共用同一个系统 WebView Cookie 容器；
+- 登录成功和 App 退到后台时主动写入磁盘，避免重启掉登录；
+- 如果 Cookie 失效但保存了密码，会静默重新登录一次；
+- 设置页可一键「清除登录数据」（Cookie + WebStorage + 已保存密码）。
+
+---
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 框架 | Flutter 3.24 / Dart 3.5 |
+| 内置浏览器 | `flutter_inappwebview` 6.x（含无界面 WebView） |
+| 状态管理 | `provider` |
+| 本地存储 | `shared_preferences` + Android Keystore（原生通道） |
+| 网络 | `dart:io` HttpClient |
+| 学习通登录加密 | `encrypt`（AES-128-CBC） |
+
+一套 `lib/` 代码可编译 Android 与 iOS；iOS 的原生安全存储、相册保存、微信分享等能力
+目前只实现了 Android 端，详见 [跨端适配](docs/跨端适配.md)。
 
 ## 目录结构
 
 ```
 lib/
-  main.dart                 入口，初始化偏好与网络探测
-  app.dart                  MaterialApp、主题
-  core/app_info.dart        版本、免责声明等常量
-  data/sites.dart           7 个入口的配置（改这里即可维护）
-  models/site.dart          入口数据模型
+  main.dart                   入口，初始化偏好、网络与账号状态
+  app.dart                    MaterialApp、主题、Cookie 落盘
+  core/app_info.dart          版本、免责声明等常量
+  data/sites.dart             全部入口配置
+  models/
+    site.dart                 入口模型
+    xxt_item.dart             学习通统一条目（作业 / 考试 / 通知）
   pages/
-    home_page.dart          首页（登录入口、搜索、置顶）
-    web_page.dart           内置浏览器
-    login_page.dart         原生信息门户登录
-    calendar_page.dart      校历图片查看器（缩放 / 双击）
-    notice_page.dart        学习通通知（手动刷新 / 本地缓存）
-    wechat_guide_page.dart  微信专属站点的降级引导页
-    settings_page.dart      设置（主题、网络判断、账号、清除数据）
+    home_page.dart            首页（登录、搜索、置顶、网络状态）
+    web_page.dart             内置浏览器（关闭 / 回退 / 下载 / 外链）
+    login_page.dart           信息门户原生登录（验证码 / 记住密码）
+    calendar_page.dart        校历图片查看器
+    notice_page.dart          学习通列表（筛选 / 临期提醒 / 缓存）
+    wechat_guide_page.dart    微信服务引导页
+    settings_page.dart        设置（主题 / 网络 / 账号 / 清除数据）
   services/
-    cookie_service.dart     Cookie / 登录数据清理 / 原生通道
-    credential_store.dart   安全存储中的账号密码
-    gallery_service.dart    保存图片到相册
-    launcher_service.dart   外部跳转与剪贴板
-    headless_web.dart       无界面 WebView 通用封装
-    portal_service.dart     门户登录会话（含验证码）、应用入口（appShow）解析
-    calendar_service.dart   校历条目、图片抓取与下载
-    chaoxing_service.dart   学习通登录与通知只读接口
+    portal_service.dart       门户登录会话、appShow 应用启动
+    calendar_service.dart     校历条目与图片解析、下载
+    chaoxing_service.dart     学习通登录与只读接口
+    credential_store.dart     Keystore 安全存储
+    gallery_service.dart      保存图片到相册
+    launcher_service.dart     外链 / 微信分享 / 剪贴板
+    cookie_service.dart       Cookie 落盘与清理
+    headless_web.dart         无界面 WebView 封装
   state/
-    network_controller.dart 内网 / 外网判断（DNS 私有地址 + 手动覆盖）
-    auth_controller.dart    信息门户登录状态
-    chaoxing_controller.dart 学习通通知缓存与刷新冷静期
-    settings_controller.dart 主题、置顶、最近访问
-  theme/app_theme.dart      配色与主题
-  widgets/site_card.dart    入口卡片
-android/                    已定制好的 Android 工程（图标、启动图、清单、签名）
-tool/                       初始化脚本与品牌图生成脚本
-store/                      商店图标与宣传图
-docs/                       构建发布、跨端适配文档
-test/sites_test.dart        入口配置的单元测试
+    network_controller.dart   内网 / 外网判断
+    auth_controller.dart      门户登录状态
+    chaoxing_controller.dart  学习通缓存、冷静期与过期提示
+    settings_controller.dart  主题、置顶、最近访问
+  theme/app_theme.dart        配色与主题
+  widgets/site_card.dart      入口卡片
+android/                      已定制的 Android 工程（图标、启动图、清单、签名）
+tool/                         平台初始化脚本、品牌图生成脚本
+store/                        商店图标与宣传图
+docs/                         构建发布、iOS / 鸿蒙适配文档
+test/sites_test.dart          入口配置单元测试
 ```
+
+---
 
 ## 快速开始
 
 ### 环境要求
-- Flutter **3.24.5**（stable 通道，`>=3.24.0` 即可）
+
+- Flutter **3.24.5**（stable，`>=3.24.0`）
 - JDK **17**
-- Android SDK：compileSdk 34、minSdk 23
-- Windows / macOS 均可
+- Android SDK：`compileSdk 34`、`minSdk 23`
+- Windows / macOS 均可，iOS 需要 macOS + Xcode
 
 ### 首次运行
 
@@ -161,33 +207,36 @@ powershell -ExecutionPolicy Bypass -File tool\bootstrap_platforms.ps1
 # 2. 拉依赖
 flutter pub get
 
-# 3. 连上手机或模拟器后运行
+# 3. 连接手机或模拟器运行
 flutter run
 
-# 4. 直接打一个可安装的 release APK
+# 4. 构建 release APK
 flutter build apk --release
 # 产物：build\app\outputs\flutter-apk\app-release.apk
 ```
 
 macOS / Linux 用 `bash tool/bootstrap_platforms.sh` 代替第 1 步。
 
-> 未配置签名时 release 会使用 debug 签名（可直接安装体验，但不能上架）。
-> 正式签名见 [docs/构建与发布.md](docs/构建与发布.md)。
+> 未配置签名时 release 使用 debug 签名，可直接安装体验，但不能上架。
+> 正式签名见 [构建与发布](docs/构建与发布.md)。
 
-### 用 GitHub Actions 出包
-推到 GitHub 后，`Actions → Android Build` 会自动构建，产物在 Artifacts：
+### GitHub Actions 自动出包
+
+推送到 `main` 或手动触发 `Actions → Android Build`，3～5 分钟后在 Artifacts 下载：
+
 - `njit-pocket-apk`：可直接安装的 APK
-- `njit-pocket-aab`：上架 Google Play / 国内商店用的 AAB
+- `njit-pocket-aab`：上架商店用的 AAB
 
-配好 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Secret
-就会自动使用正式签名，见构建文档。
+配置以下 Secrets 后会自动使用正式签名：
+
+`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`
 
 ## 新增一个入口
 
 ```dart
 // lib/data/sites.dart 的 Sites.all 里追加：
 Site(
-  id: 'library',                 // 唯一 id，发布后不要改（用于收藏/最近访问）
+  id: 'library',                 // 唯一 id，发布后不要改（用于置顶 / 最近访问）
   name: '图书馆',
   summary: '借阅、续借与座位预约',
   category: SiteCategory.study,
@@ -199,30 +248,77 @@ Site(
 ),
 ```
 
+---
+
+## 隐私与权限
+
+**应用不收集、不上传任何个人信息。** 所有请求直接发往学校或学习通的官方域名。
+
+| 数据 | 存放位置 | 说明 |
+| --- | --- | --- |
+| 门户 / 学习通账号密码 | Android Keystore 加密后存本机 | 仅在登录时使用；未勾选「记住密码」则不保存 |
+| 登录 Cookie | 系统 WebView / 本机 | 用于维持登录态，可在设置中清除 |
+| 学习通缓存、校历网址 | 本机 SharedPreferences | 可在对应页面刷新或退出登录时清除 |
+
+Android 权限：
+
+- `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`：访问网站与判断网络；
+- `WRITE_EXTERNAL_STORAGE`（仅 Android 9 及以下）：保存校历图片。
+
+没有使用定位、相机、通讯录、麦克风等权限。
+
 ## 已知限制
 
-1. **微信专属页面无法在 App 内完成授权**：一卡通、消息中心、场馆预约必须到微信里打开，
-   App 提供二维码 / 复制链接 / 兜底尝试。若学校后续提供普通网页登录方式，把
-   `requiresWeChat` 改为 `false` 即可直接内置。
-2. **内网判断依赖 DNS 私有地址**：如果学校把 `ehall.njit.edu.cn` 解析到公网 IP，
-   校园网也可能被判断为校外——设置页可以「强制内网」。若学校更换门户域名，请同步修改
-   `lib/state/network_controller.dart` 里的探测域名。
-3. **验证码**：原生登录页会显示并支持刷新验证码；如果学校登录页结构变化导致取不到验证码，
-   会自动退回到应用内网页登录。
-4. **WebVPN 地址是动态的**：校外教务地址由门户生成，App 通过读取门户页面获取；
-   如果门户改版导致取不到，会提示并打开门户首页，手动点「教务系统」。
-5. **校历依赖教务处页面结构**：解析逻辑基于「学年 / 学期链接 + 图片」的通用结构，
-   页面大改时可能取不到图片，此时用「在网页中查看」兜底。
-6. **自签名证书**：若某些 https 站点使用学校自签 CA，需要在
-   `android/app/src/main/res/xml/network_security_config.xml` 中信任用户证书，并手动安装根证书。
-7. **文件下载交给系统浏览器**：带登录态的动态下载链接可能在浏览器中被拒绝，此时用「复制链接」回到 App 内打开。
+1. **微信专属页面无法在 App 内完成授权**：一卡通、消息中心、场馆预约必须在微信里打开，
+   App 提供发送到微信 / 打开微信 / 复制链接。
+2. **内网判断依赖 DNS 与 VPN 探测**：如果学校把门户域名解析到公网 IP，可能判断为校外，
+   可在设置页切换「强制内网」。
+3. **门户登录页结构变化**：验证码取不到时会自动退回应用内网页登录。
+4. **教务 WebVPN 依赖门户页面**：校外通过「教务系统新 → 进入服务」跳转；门户改版时可能
+   需要手动在门户里点击教务。
+5. **校历依赖教务处页面结构**：页面大改时可能取不到图片，可切到网页查看。
+6. **学习通可能要求验证码 / 二次验证 / 人脸识别**：验证码需先在浏览器登录一次；
+   启用真人验证或人脸识别的课程无法自动同步。
+7. **自签名证书**：若学校使用自签 CA，需要在
+   `android/app/src/main/res/xml/network_security_config.xml` 中信任用户证书并安装根证书。
+8. **文件下载交给系统**：带登录态的动态下载链接可能被浏览器拒绝，此时用「复制链接」回到 App。
+9. **iOS 平台能力未完全实现**：项目可编译 iOS，但 Keystore、相册保存、微信分享等原生通道
+   目前只提供 Android 实现。
 
-## 免责声明
-NJIT Pocket 是学生开发的非官方客户端，与南京工程学院官方无关。
-所有页面与数据均来自学校各官方业务系统，本应用不收集、不上传任何个人信息。
-请遵守学校网络与信息系统使用规定。
+## 常见问题
+
+**Q：校外打不开教务？**
+先确认已登录信息门户；App 会打开「教务系统新」并自动点「进入服务」。若停在门户详情页，
+可在门户里手动点击一次。若出现 `404.html`，通常是 WebVPN 目标路径问题，请把完整地址反馈。
+
+**Q：学习通列表是空的？**
+先手动刷新；若提示登录失效请重新登录。学习通对非常用设备可能要求验证码；启用
+人脸识别的课程无法读取作业 / 考试 / 通知。
+
+**Q：为什么微信页面不能直接在 App 里打开？**
+微信网页授权会校验来源浏览器，只有微信内置浏览器能完成 OAuth，第三方客户端无法绕过。
+
+**Q：换手机 / 重装后还要重新登录吗？**
+需要。账号密码与 Cookie 只保存在本机，不会上传，也不会跨设备同步。
+
+**Q：如何彻底清除数据？**
+设置 → 登录与隐私 → 清除登录数据；学习通页面右上角菜单 → 退出学习通账号。
 
 ## 文档
+
 - [构建与发布](docs/构建与发布.md)
 - [iOS 与鸿蒙适配路线](docs/跨端适配.md)
 - [更新日志](CHANGELOG.md)
+
+## 致谢
+
+学习通的登录加密与只读接口参考了开源项目
+[xxt-assistant](https://github.com/led629263224-cmyk/xxt-assistant) 与
+[Xuexitong-mcp](https://github.com/DanMo661/Xuexitong-mcp) 的公开结论，
+仅用于读取自己的作业、考试与通知。
+
+## 免责声明
+
+NJIT Pocket 是学生开发的非官方客户端，与南京工程学院官方无关。
+所有页面与数据均来自学校各官方业务系统，本应用不收集、不上传任何个人信息。
+请遵守学校网络与信息系统使用规定；使用本应用产生的任何后果由使用者自行承担。
