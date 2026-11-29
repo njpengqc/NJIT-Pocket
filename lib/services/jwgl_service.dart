@@ -272,21 +272,25 @@ class JwglService {
 
   Future<String> _baseUrl({required bool onCampus}) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    if (onCampus) return 'http://jwjxnew.njit.edu.cn';
-
     final String? cached = prefs.getString(_baseKey);
     if (cached != null && cached.isNotEmpty) return cached;
 
-    final String? appUrl =
-        await PortalService.instance.launchApp(PortalService.jwglAppId);
-    if (appUrl == null) {
-      throw JwglException('无法进入教务系统，请确认信息门户登录状态');
+    // 先通过信息门户「教务系统新」建立教务登录态，再取回 WebVPN 地址。
+    // 直接打开教务登录页会要求滑块验证，门户应用入口通常已完成单点登录。
+    final String? appUrl = await PortalService.instance.launchApp(
+      PortalService.jwglAppId,
+      intranet: onCampus,
+    );
+    if (appUrl != null && appUrl.isNotEmpty) {
+      final int index = appUrl.indexOf('/jwglxt');
+      final String base =
+          index >= 0 ? appUrl.substring(0, index) : appUrl;
+      await prefs.setString(_baseKey, base);
+      return base;
     }
-    final int index = appUrl.indexOf('/jwglxt');
-    final String base =
-        index >= 0 ? appUrl.substring(0, index) : appUrl;
-    await prefs.setString(_baseKey, base);
-    return base;
+
+    if (onCampus) return 'http://jwjxnew.njit.edu.cn';
+    throw JwglException('无法进入教务系统，请确认信息门户登录状态');
   }
 
   Future<String?> _extract({

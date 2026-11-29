@@ -354,13 +354,18 @@ class PortalService {
   }
 
   /// 从门户首页模拟点击应用，再点「进入服务」，返回业务系统（WebVPN）地址。
-  Future<String?> launchApp(String appId) async {
+  Future<String?> launchApp(
+    String appId, {
+    bool intranet = false,
+  }) async {
     final Completer<String> captured = Completer<String>();
     InAppWebViewController? controller;
 
     final HeadlessInAppWebView headless = HeadlessInAppWebView(
       initialSize: const Size(390, 844),
-      initialUrlRequest: URLRequest(url: WebUri(portalUrl)),
+      initialUrlRequest: URLRequest(
+        url: WebUri(portalUrlFor(intranet)),
+      ),
       initialSettings: headlessWebSettings(multipleWindows: true),
       onWebViewCreated: (InAppWebViewController webController) {
         controller = webController;
