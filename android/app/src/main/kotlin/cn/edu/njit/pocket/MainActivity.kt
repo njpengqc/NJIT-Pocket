@@ -18,12 +18,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.webkit.CookieManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -139,6 +141,29 @@ class MainActivity : FlutterActivity() {
             )
             session.commit(pendingIntent.intentSender)
             session.close()
+            "ok"
+        } catch (error: Exception) {
+            // 部分设备上 PackageInstaller 会静默失败，回退到系统安装 Intent。
+            installWithIntent(file)
+        }
+    }
+
+    private fun installWithIntent(file: File): String {
+        return try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    uri,
+                    "application/vnd.android.package-archive",
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
             "ok"
         } catch (error: Exception) {
             "failed:${error.message.orEmpty()}"
