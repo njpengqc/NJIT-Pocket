@@ -36,6 +36,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSave: Pair<ByteArray, String>? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingLocationResult: MethodChannel.Result? = null
+    private var pendingJsonResult: MethodChannel.Result? = null
 
     private val securePrefs by lazy {
         getSharedPreferences("njit_pocket_secrets", Context.MODE_PRIVATE)
@@ -60,6 +61,22 @@ class MainActivity : FlutterActivity() {
                     "isVpnActive" -> result.success(isVpnActive())
                     "requestLocationPermission" -> requestLocationPermission(result)
                     "getLocation" -> result.success(currentLocation())
+                    "pickJsonFile" -> pickJsonFile(result)
+                    "openPackage" -> {
+                        val pkg = call.argument<String>("package").orEmpty()
+                        val intent = packageManager.getLaunchIntentForPackage(pkg)
+                        if (intent == null) {
+                            result.success(false)
+                        } else {
+                            try {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (error: Exception) {
+                                result.success(false)
+                            }
+                        }
+                    }
                     "saveImageToGallery" -> saveImage(call, result)
                     "shareToWeChat" -> result.success(
                         shareToWeChat(call.argument<String>("text").orEmpty()),
@@ -84,6 +101,40 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // ---------------------------------------------------------------- 文件选择
+
+    private fun pickJsonFile(result: MethodChannel.Result) {
+        pendingJsonResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, REQUEST_PICK_JSON)
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_JSON) return
+        val pending = pendingJsonResult
+        pendingJsonResult = null
+        if (resultCode != RESULT_OK || data?.data == null) {
+            pending?.success(null)
+            return
+        }
+        try {
+            val text = contentResolver.openInputStream(data.data!!)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+            pending?.success(text)
+        } catch (error: Exception) {
+            pending?.error("read_failed", error.message, null)
+        }
     }
 
     // ---------------------------------------------------------------- 定位
@@ -397,5 +448,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQUEST_WRITE_STORAGE = 1001
         private const val REQUEST_LOCATION = 1002
+        private const val REQUEST_PICK_JSON = 1003
     }
 }

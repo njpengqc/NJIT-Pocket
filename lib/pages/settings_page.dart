@@ -10,6 +10,7 @@ import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/update_dialog.dart';
 import 'login_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -337,29 +338,7 @@ class SettingsPage extends StatelessWidget {
   void _checkUpdate(BuildContext context) {
     showDialog<void>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('检查更新'),
-        content: Text(
-          '当前版本：v${AppInfo.version} (${AppInfo.channel})\n\n'
-          '自动更新功能将在后续版本开放，可前往 GitHub Releases 查看最新构建。',
-          style: const TextStyle(height: 1.6),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('知道了'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              LauncherService.openExternal(
-                'https://github.com/njpengqc/NJIT-Pocket/releases',
-              );
-            },
-            child: const Text('打开 Releases'),
-          ),
-        ],
-      ),
+      builder: (_) => const UpdateDialog(),
     );
   }
 

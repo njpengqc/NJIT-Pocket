@@ -17,6 +17,7 @@ import 'calendar_page.dart';
 import 'login_page.dart';
 import 'notice_page.dart';
 import 'settings_page.dart';
+import 'vpn_page.dart';
 import 'web_page.dart';
 import 'wechat_guide_page.dart';
 
@@ -70,6 +71,13 @@ class _HomePageState extends State<HomePage> {
 
     if (site.id == 'repair') {
       await _openRepair(site);
+      return;
+    }
+
+    if (site.id == 'vpn') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const VpnPage()),
+      );
       return;
     }
 

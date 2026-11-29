@@ -56,6 +56,19 @@ class LauncherService {
     }
   }
 
+  /// 尝试打开指定包名的应用；未安装返回 false。
+  static Future<bool> openPackage(String packageName) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'openPackage',
+            <String, dynamic>{'package': packageName},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 复制文本并给出提示。
   static Future<void> copy(
     BuildContext context,

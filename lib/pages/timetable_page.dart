@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/file_service.dart';
 import '../services/timetable_service.dart';
 import '../theme/app_theme.dart';
 
@@ -90,6 +91,15 @@ class _TimetablePageState extends State<TimetablePage> {
             ),
           ),
           actions: <Widget>[
+            TextButton(
+              onPressed: () async {
+                final String? file = await FileService.pickJsonFile();
+                if (file != null && file.isNotEmpty) {
+                  controller.text = file;
+                }
+              },
+              child: const Text('从文件'),
+            ),
             TextButton(
               onPressed: () async {
                 final ClipboardData? clipboard =
