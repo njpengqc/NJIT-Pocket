@@ -21,7 +21,10 @@ import 'web_page.dart';
 import 'wechat_guide_page.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.onOpenSettings});
+
+  /// 在底部导航中切换到「我的」；为空时打开设置页。
+  final VoidCallback? onOpenSettings;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -316,13 +319,14 @@ class _HomePageState extends State<HomePage> {
                 searchController: _searchController,
                 query: _query,
                 onQueryChanged: _onQueryChanged,
-                onOpenSettings: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const SettingsPage(),
-                    ),
-                  );
-                },
+                onOpenSettings: widget.onOpenSettings ??
+                    () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SettingsPage(),
+                        ),
+                      );
+                    },
               ),
             ),
             SliverPadding(
@@ -363,11 +367,19 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const Spacer(),
-            Text(
-              '${sites.length} 个入口',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: theme.colorScheme.onSurfaceVariant,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${sites.length} 个入口',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ),
           ],
@@ -449,6 +461,20 @@ class _Header extends StatelessWidget {
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onOpenSettings;
 
+  String get _todayLabel {
+    final DateTime now = DateTime.now();
+    const List<String> weekdays = <String>[
+      '周一',
+      '周二',
+      '周三',
+      '周四',
+      '周五',
+      '周六',
+      '周日',
+    ];
+    return '${now.month}月${now.day}日 · ${weekdays[now.weekday - 1]}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -501,6 +527,15 @@ class _Header extends StatelessWidget {
                             color: Colors.white.withOpacity(0.72),
                             fontSize: 11,
                             letterSpacing: 0.1,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _todayLabel,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.52),
+                            fontSize: 10,
+                            letterSpacing: 0.2,
                           ),
                         ),
                       ],

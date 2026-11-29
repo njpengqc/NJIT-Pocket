@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_info.dart';
 import '../services/calendar_service.dart';
@@ -21,7 +22,10 @@ class SettingsPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('设置', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        title: const Text(
+          '我的',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -242,18 +246,7 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
           const _SectionTitle('存储'),
-          _Card(
-            child: ListTile(
-              leading: const Icon(Icons.cleaning_services_outlined),
-              title: const Text('清理缓存', style: TextStyle(fontSize: 14.5)),
-              subtitle: const Text(
-                '校历图片缓存与天气数据',
-                style: TextStyle(fontSize: 11.5, height: 1.4),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-              onTap: () => _clearCache(context),
-            ),
-          ),
+          const _Card(child: _CacheTile()),
           const _SectionTitle('更新'),
           _Card(
             child: ListTile(
@@ -341,35 +334,6 @@ class SettingsPage extends StatelessWidget {
     }
   }
 
-  Future<void> _clearCache(BuildContext context) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('清理缓存？'),
-        content: const Text('将删除已缓存的校历图片与天气数据，不会影响登录状态。'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清理'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    await CalendarService.instance.clearImageCache();
-    if (!context.mounted) return;
-    await context.read<WeatherController>().clearCache();
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('缓存已清理')),
-    );
-  }
-
   void _checkUpdate(BuildContext context) {
     showDialog<void>(
       context: context,
@@ -440,6 +404,89 @@ class SettingsPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CacheTile extends StatefulWidget {
+  const _CacheTile();
+
+  @override
+  State<_CacheTile> createState() => _CacheTileState();
+}
+
+class _CacheTileState extends State<_CacheTile> {
+  int _bytes = 0;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final int images = await CalendarService.instance.cacheSizeBytes();
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final int weather =
+        (prefs.getString('weather_cache_v1') ?? '').codeUnits.length;
+    if (!mounted) return;
+    setState(() {
+      _bytes = images + weather;
+      _loading = false;
+    });
+  }
+
+  Future<void> _clear() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('清理缓存？'),
+        content: const Text('将删除已缓存的校历图片与天气数据，不会影响登录状态。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    await CalendarService.instance.clearImageCache();
+    if (!mounted) return;
+    await context.read<WeatherController>().clearCache();
+    if (!mounted) return;
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('缓存已清理')),
+    );
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.cleaning_services_outlined),
+      title: const Text('清理缓存', style: TextStyle(fontSize: 14.5)),
+      subtitle: Text(
+        _loading ? '缓存大小计算中…' : '当前缓存 ${_formatSize(_bytes)}',
+        style: const TextStyle(fontSize: 11.5, height: 1.4),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+      onTap: _clear,
     );
   }
 }

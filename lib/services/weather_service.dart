@@ -40,14 +40,14 @@ class WeatherData {
       alerts: alerts is List
           ? alerts.map((dynamic item) => item.toString()).toList()
           : <String>[],
-      updatedAt:
-          DateTime.tryParse((json['updated'] ?? '').toString()) ?? DateTime.now(),
+      updatedAt: DateTime.tryParse((json['updated'] ?? '').toString()) ??
+          DateTime.now(),
       deviceLocation: json['device'] == true,
     );
   }
 }
 
-/// 天气数据：wttr.in 实时天气 + 中国气象局预警（按南京/江宁/江苏过滤）。
+/// 天气数据：Open-Meteo 为主、wttr.in 兜底，预警来自中国气象局。
 class WeatherService {
   WeatherService._();
 
@@ -56,6 +56,37 @@ class WeatherService {
   static const double defaultLatitude = 31.945;
   static const double defaultLongitude = 118.865;
   static const String defaultCity = '南京工程学院 · 江宁';
+
+  static const Map<int, String> _weatherCodes = <int, String>{
+    0: '晴',
+    1: '大部晴朗',
+    2: '多云',
+    3: '阴',
+    45: '有雾',
+    48: '雾凇',
+    51: '毛毛雨',
+    53: '小雨',
+    55: '中雨',
+    56: '冻毛毛雨',
+    57: '冻雨',
+    61: '小雨',
+    63: '中雨',
+    65: '大雨',
+    66: '冻雨',
+    67: '强冻雨',
+    71: '小雪',
+    73: '中雪',
+    75: '大雪',
+    77: '米雪',
+    80: '阵雨',
+    81: '强阵雨',
+    82: '暴雨',
+    85: '阵雪',
+    86: '强阵雪',
+    95: '雷阵雨',
+    96: '雷暴伴冰雹',
+    99: '强雷暴伴冰雹',
+  };
 
   static const String _ua =
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
@@ -67,6 +98,7 @@ class WeatherService {
     try {
       final HttpClientRequest request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, _ua);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final HttpClientResponse response =
           await request.close().timeout(const Duration(seconds: 15));
       if (response.statusCode != HttpStatus.ok) {
@@ -85,23 +117,86 @@ class WeatherService {
   }) async {
     final double lat = latitude ?? defaultLatitude;
     final double lon = longitude ?? defaultLongitude;
+    final Future<List<String>> alertsFuture = _fetchAlerts();
 
+    WeatherData base;
+    try {
+      base = await _fetchOpenMeteo(
+        lat,
+        lon,
+        const <String>[],
+        deviceLocation,
+      );
+    } catch (_) {
+      base = await _fetchWttr(
+        lat,
+        lon,
+        const <String>[],
+        deviceLocation,
+      );
+    }
+
+    final List<String> alerts = await alertsFuture.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => <String>[],
+    );
+
+    return WeatherData(
+      temperature: base.temperature,
+      feelsLike: base.feelsLike,
+      description: base.description,
+      city: base.city,
+      alerts: alerts,
+      updatedAt: base.updatedAt,
+      deviceLocation: base.deviceLocation,
+    );
+  }
+
+  Future<WeatherData> _fetchOpenMeteo(
+    double lat,
+    double lon,
+    List<String> alerts,
+    bool deviceLocation,
+  ) async {
+    final Uri uri = Uri.parse(
+      'https://api.open-meteo.com/v1/forecast'
+      '?latitude=${lat.toStringAsFixed(3)}'
+      '&longitude=${lon.toStringAsFixed(3)}'
+      '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m'
+      '&timezone=Asia%2FShanghai',
+    );
+    final dynamic decoded = jsonDecode(await _get(uri));
+    if (decoded is! Map<String, dynamic>) throw const FormatException();
+    final dynamic currentRaw = decoded['current'];
+    if (currentRaw is! Map<String, dynamic>) throw const FormatException();
+
+    final int code = int.tryParse(currentRaw['weather_code'].toString()) ?? -1;
+    return WeatherData(
+      temperature: (currentRaw['temperature_2m'] as num?)?.toDouble() ?? 0,
+      feelsLike: (currentRaw['apparent_temperature'] as num?)?.toDouble() ?? 0,
+      description: _weatherCodes[code] ?? '天气',
+      city: deviceLocation ? '当前位置' : defaultCity,
+      alerts: alerts,
+      updatedAt: DateTime.now(),
+      deviceLocation: deviceLocation,
+    );
+  }
+
+  Future<WeatherData> _fetchWttr(
+    double lat,
+    double lon,
+    List<String> alerts,
+    bool deviceLocation,
+  ) async {
     final Uri uri = Uri.parse(
       'https://wttr.in/${lat.toStringAsFixed(3)},${lon.toStringAsFixed(3)}'
       '?format=j1&lang=zh',
     );
-    final Map<String, dynamic> root;
-    try {
-      final dynamic decoded = jsonDecode(await _get(uri));
-      if (decoded is! Map<String, dynamic>) throw const FormatException();
-      root = decoded;
-    } catch (_) {
-      throw Exception('天气服务暂时不可用');
-    }
-
+    final dynamic decoded = jsonDecode(await _get(uri));
+    if (decoded is! Map<String, dynamic>) throw const FormatException();
     final List<dynamic> currents =
-        (root['current_condition'] as List<dynamic>?) ?? <dynamic>[];
-    if (currents.isEmpty) throw Exception('天气数据为空');
+        (decoded['current_condition'] as List<dynamic>?) ?? <dynamic>[];
+    if (currents.isEmpty) throw const FormatException();
     final Map<String, dynamic> current = currents.first as Map<String, dynamic>;
 
     double parseDouble(dynamic value) =>
@@ -118,8 +213,6 @@ class WeatherService {
         description = ((desc.first as Map)['value'] ?? '').toString();
       }
     }
-
-    final List<String> alerts = await _fetchAlerts();
 
     return WeatherData(
       temperature: parseDouble(current['temp_C']),

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'pages/home_page.dart';
-import 'pages/login_page.dart';
+import 'pages/main_shell.dart';
+import 'pages/onboarding_page.dart';
 import 'services/cookie_service.dart';
 import 'state/auth_controller.dart';
 import 'state/network_controller.dart';
@@ -35,26 +36,29 @@ class _NjitPocketAppState extends State<NjitPocketApp>
   }
 
   Future<void> _bootstrap() async {
-    final WeatherController weather = context.read<WeatherController>();
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final bool onboardingDone =
+        prefs.getBool('onboarding_done_v1') ?? false;
+
+    if (!onboardingDone) {
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => OnboardingPage(onFinished: _startMain),
+        ),
+      );
+      return;
+    }
+
+    await _startMain();
+  }
+
+  Future<void> _startMain() async {
+    if (!mounted) return;
     final NetworkController network = context.read<NetworkController>();
     final AuthController auth = context.read<AuthController>();
 
-    // 初始化阶段请求定位权限，然后加载天气。
-    await weather.requestLocationPermission();
-    if (!mounted) return;
-    weather.load();
-
+    context.read<WeatherController>().load();
     await auth.ensureSession(intranet: network.onCampus);
-    if (!mounted) return;
-
-    // 登录信息门户作为初始化步骤：未登录时主动引导，允许用户返回跳过。
-    if (!auth.isLoggedIn) {
-      _navigatorKey.currentState?.push(
-        MaterialPageRoute<bool>(
-          builder: (_) => LoginPage(intranet: network.onCampus),
-        ),
-      );
-    }
   }
 
   @override
@@ -82,7 +86,7 @@ class _NjitPocketAppState extends State<NjitPocketApp>
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
-      home: const HomePage(),
+      home: const MainShell(),
     );
   }
 }
