@@ -61,10 +61,10 @@ class WakeUpService {
         // api.wakeup.fun 根路径会 302，先切到同源空白页，避免 CORS / 重定向导致
         // 适配脚本里的 fetch 失效。
         try {
-          await controller.loadDataWithBaseURL(
-            baseUrl: 'https://api.wakeup.fun/',
+          await controller.loadData(
             data: '<!DOCTYPE html><html><head><meta charset="utf-8">'
                 '</head><body></body></html>',
+            baseUrl: WebUri('https://api.wakeup.fun/'),
             mimeType: 'text/html',
             encoding: 'utf-8',
           );
