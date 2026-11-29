@@ -5,9 +5,17 @@ import 'dart:ui' show Size;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// 无界面 WebView 的通用配置：用于读取登录页、抓取校历等后台任务。
+///
+/// 学校门户和教务都是 PC 页面。用手机 UA 打开门户时会渲染成移动版，
+/// 左侧「可用应用」和应用列表会消失，导致找不到教务入口。
+const String headlessDesktopUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
 InAppWebViewSettings headlessWebSettings({bool multipleWindows = false}) {
   if (Platform.isAndroid) {
     return InAppWebViewSettings(
+      userAgent: headlessDesktopUserAgent,
       javaScriptEnabled: true,
       domStorageEnabled: true,
       databaseEnabled: true,
@@ -22,6 +30,7 @@ InAppWebViewSettings headlessWebSettings({bool multipleWindows = false}) {
     );
   }
   return InAppWebViewSettings(
+    userAgent: headlessDesktopUserAgent,
     javaScriptEnabled: true,
     domStorageEnabled: true,
     databaseEnabled: true,

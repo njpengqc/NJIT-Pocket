@@ -127,10 +127,7 @@ class _HomePageState extends State<HomePage> {
         _route(
           WebPage(
             site: site,
-            overrideUrl: PortalService.appShowUrlFor(
-              true,
-              PortalService.jwglAppId,
-            ),
+            overrideUrl: PortalService.jwglEntryUrl,
           ),
         ),
       );

@@ -186,32 +186,61 @@ class JwglService {
 })();
 ''';
 
-  static const String profileJs = '''
+  static const String profileJs = r'''
 (function(){
-  function text(el){ return el ? (el.innerText || '').trim() : ''; }
-  function byLabel(label){
-    var labels = Array.prototype.slice.call(document.querySelectorAll('label'));
-    for (var i = 0; i < labels.length; i++) {
-      var value = (labels[i].innerText || '').replace(/\\s/g, '');
-      if (value.indexOf(label) === 0) {
-        var parent = labels[i].parentElement;
-        var p = parent ? parent.querySelector('.form-control-static') : null;
-        return text(p);
+  var pairs = {};
+  function clean(value){ return (value || '').replace(/\s+/g, ' ').trim(); }
+  function put(key, value){
+    key = clean(key).replace(/[:：*]/g, '');
+    value = clean(value);
+    if (!key || !value || key.length > 14 || pairs[key]) return;
+    pairs[key] = value;
+  }
+  var rows = document.querySelectorAll('tr');
+  for (var r = 0; r < rows.length; r++) {
+    var cells = rows[r].querySelectorAll('th,td');
+    if (cells.length >= 2) put(cells[0].innerText, cells[1].innerText);
+  }
+  var labels = document.querySelectorAll('label');
+  for (var l = 0; l < labels.length; l++) {
+    var parent = labels[l].parentElement;
+    if (!parent) continue;
+    var valueEl = parent.querySelector('.form-control-static,input,.value,.detail-value');
+    if (valueEl) put(labels[l].innerText, valueEl.value || valueEl.innerText);
+  }
+  function byId(id){
+    var el = document.querySelector('#' + id + ' .form-control-static');
+    return el ? clean(el.innerText) : '';
+  }
+  function find(labels){
+    for (var k in pairs) {
+      for (var i = 0; i < labels.length; i++) {
+        if (k.indexOf(labels[i]) >= 0) return pairs[k];
       }
     }
     return '';
   }
-  function byId(id){
-    var el = document.querySelector('#' + id + ' .form-control-static');
-    return text(el);
+  var bodyText = clean(document.body ? document.body.innerText : '');
+  function fromText(labels){
+    for (var i = 0; i < labels.length; i++) {
+      var match = bodyText.match(new RegExp(labels[i] + '[\\s:：]*([^\\s]{1,24})'));
+      if (match && match[1]) return match[1];
+    }
+    return '';
+  }
+  function pick(labels, id){
+    var value = find(labels);
+    if (!value && id) value = byId(id);
+    if (!value) value = fromText(labels);
+    return value;
   }
   return JSON.stringify({
-    name: byLabel('姓名'),
-    studentId: byLabel('学号'),
-    college: byId('col_jg_id'),
-    major: byId('col_zyh_id'),
-    className: byId('col_bh_id'),
-    grade: byId('col_njdm_id')
+    name: pick(['姓名'], ''),
+    studentId: pick(['学号'], ''),
+    college: pick(['学院', '院系', '系部'], 'col_jg_id'),
+    major: pick(['专业'], 'col_zyh_id'),
+    className: pick(['班级'], 'col_bh_id'),
+    grade: pick(['年级'], 'col_njdm_id')
   });
 })();
 ''';
@@ -602,7 +631,7 @@ JSON.stringify(window.__njitFetch || null)
     String? preScript,
   }) async {
     final String base = await _baseUrl(onCampus: onCampus);
-    final String url = '$base$path';
+    final String url = path.startsWith('http') ? path : '$base$path';
     final String? raw = await runHeadlessPage<String>(
       url: url,
       timeout: const Duration(seconds: 55),
@@ -670,20 +699,39 @@ JSON.stringify(window.__njitFetch || null)
   }
 
   Future<StudentProfile> fetchProfile({required bool onCampus}) async {
-    final String? raw = await _extract(
-      path: profilePath,
-      script: profileJs,
-      onCampus: onCampus,
-    );
-    final dynamic decoded = jsonDecode(raw!);
-    if (decoded is! Map) throw JwglException('个人信息格式异常');
-    final StudentProfile profile = StudentProfile.fromJson(
-      decoded.cast<String, dynamic>(),
-    );
-    if (profile.name.isEmpty && profile.studentId.isEmpty) {
-      throw JwglException('未读取到个人信息，请确认已登录信息门户');
+    final String base = await _baseUrl(onCampus: onCampus);
+    final List<String> candidates = <String>[];
+    try {
+      candidates.addAll(await _discoverMenuUrls(base, '学籍信息'));
+      candidates.addAll(await _discoverMenuUrls(base, '个人信息'));
+    } catch (_) {
+      // 菜单读取失败时继续尝试默认地址。
     }
-    return profile;
+    candidates.add('$base$profilePath');
+
+    String? lastError;
+    for (final String url in _dedupe(candidates).take(3)) {
+      try {
+        final String? raw = await _extract(
+          path: url,
+          script: profileJs,
+          onCampus: onCampus,
+        );
+        final dynamic decoded = jsonDecode(raw!);
+        if (decoded is! Map) continue;
+        final StudentProfile profile = StudentProfile.fromJson(
+          decoded.cast<String, dynamic>(),
+        );
+        if (profile.name.isNotEmpty || profile.studentId.isNotEmpty) {
+          return profile;
+        }
+      } catch (error) {
+        lastError = error.toString();
+      }
+    }
+    throw JwglException(
+      lastError ?? '未读取到个人信息，请确认已登录信息门户后重试',
+    );
   }
 
   // ---------------------------------------------------------------- 课表

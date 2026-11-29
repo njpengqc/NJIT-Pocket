@@ -138,6 +138,22 @@ class TimetableService {
   static final TimetableService instance = TimetableService._();
 
   static const String _key = 'timetable_v1';
+
+  /// 估算当前学期的开学第一周周一。
+  ///
+  /// 教务接口不返回学期开始日期；不设置时 currentWeek 永远是第 1 周。
+  /// 秋季学期按 9 月第一个周一、春季学期按 2 月 18 日后的第一个周一估算。
+  static DateTime semesterStart(DateTime now) {
+    DateTime firstMonday(int year, int month, int day) {
+      final DateTime date = DateTime(year, month, day);
+      final int offset = (DateTime.monday - date.weekday + 7) % 7;
+      return date.add(Duration(days: offset));
+    }
+
+    if (now.month >= 8) return firstMonday(now.year, 9, 1);
+    if (now.month == 1) return firstMonday(now.year - 1, 9, 1);
+    return firstMonday(now.year, 2, 18);
+  }
   static const List<int> _palette = <int>[
     0xFF4CAF50,
     0xFF2196F3,

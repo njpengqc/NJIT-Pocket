@@ -58,6 +58,10 @@ class PortalService {
 
   /// 信息门户里的应用 ID（来自门户「可用应用」列表）。
   static const String jwglAppId = '5904538791462728';
+
+  /// 教务系统真正的入口（门户 appBizInfo 里的 pcOpenUrl）。
+  static const String jwglEntryUrl =
+      'http://jwjxnew.njit.edu.cn/sso/jziotlogin';
   static const String calendarAppId = '5632605728831874';
 
   static String appShowUrl(String appId) => '$portalUrl/appShow?appId=$appId';
@@ -428,11 +432,21 @@ class PortalService {
     String appId, {
     bool intranet = false,
   }) async {
+    // 优先走门户接口：appBizInfo 直接返回教务的真实入口，
+    // 再由 WebVPN 的 fetch 钩子改写成校外可访问地址。
+    final String? apiUrl = await _resolveAppViaApi(appId, intranet);
+    if (apiUrl != null && apiUrl.isNotEmpty) {
+      if (_isServiceUrl(apiUrl)) return apiUrl;
+      final String? followed = await _followToService(apiUrl);
+      if (followed != null) return followed;
+    }
+
     final Completer<String> captured = Completer<String>();
     InAppWebViewController? controller;
 
     final HeadlessInAppWebView headless = HeadlessInAppWebView(
-      initialSize: const Size(390, 844),
+      // 用桌面尺寸打开门户，否则会进入移动版，找不到「可用应用」。
+      initialSize: const Size(1280, 900),
       initialUrlRequest: URLRequest(
         url: WebUri(portalUrlFor(intranet)),
       ),
@@ -511,12 +525,92 @@ class PortalService {
     }
   }
 
+  /// 通过门户接口拿到应用入口。WebVPN 会改写页面内的 fetch 地址，
+  /// 因此在校外也能请求内网应用入口，并拿到改写后的响应地址。
+  static Future<String?> _resolveAppViaApi(
+    String appId,
+    bool intranet,
+  ) async {
+    return runHeadlessPage<String>(
+      url: portalUrlFor(intranet),
+      timeout: const Duration(seconds: 45),
+      action: (InAppWebViewController controller) async {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        await controller.evaluateJavascript(
+          source: _appApiJs(appId),
+        );
+        for (int i = 0; i < 32; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          final dynamic raw = await controller.evaluateJavascript(
+            source: 'JSON.stringify(window.__njitApp || null)',
+          );
+          if (raw is! String || raw.isEmpty || raw == 'null') continue;
+          try {
+            final dynamic decoded = jsonDecode(raw);
+            if (decoded is Map && decoded['done'] == true) {
+              final String url = (decoded['url'] ?? '').toString();
+              return url.isEmpty ? null : url;
+            }
+          } catch (_) {
+            // ignore
+          }
+        }
+        return null;
+      },
+    );
+  }
+
+  static String _appApiJs(String appId) => '''
+(async function(){
+  window.__njitApp = {done:false, url:'', error:''};
+  try {
+    var base = location.href.split('/new/index.html')[0];
+    if (base.indexOf('/http/') < 0) base = location.origin;
+    var infoUrl = base + '/jsonp/appBizInfo.json?appId=' +
+      encodeURIComponent(${jsonEncode(appId)});
+    var info = await fetch(infoUrl, {credentials:'include'})
+      .then(function(r){ return r.json(); });
+    var app = info.result || {};
+    var target = app.pcOpenUrl ||
+      (app.appPc && app.appPc.entranceUrl) ||
+      app.entranceUrl || '';
+    if (!target) {
+      window.__njitApp = {done:true, url:'', error:'NO_TARGET'};
+      return;
+    }
+    var response = await fetch(target, {
+      credentials: 'include',
+      redirect: 'follow'
+    });
+    window.__njitApp = {done:true, url:response.url, error:''};
+  } catch (e) {
+    window.__njitApp = {done:true, url:'', error:String(e)};
+  }
+})();
+''';
+
+  /// 打开应用入口并等待跳到 /jwglxt 页面。
+  static Future<String?> _followToService(String url) async {
+    return runHeadlessPage<String>(
+      url: url,
+      timeout: const Duration(seconds: 45),
+      action: (InAppWebViewController controller) async {
+        for (int i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          final String current =
+              (await controller.getUrl())?.toString() ?? '';
+          if (_isServiceUrl(current)) return current;
+        }
+        return null;
+      },
+    );
+  }
+
   static Future<void> _clickText(
     InAppWebViewController controller,
     String text,
     bool exact,
-  ) async {
-    final String js = clickTextJs
+  ) async {    final String js = clickTextJs
         .replaceFirst('__TEXT__', jsonEncode(text))
         .replaceFirst('__EXACT__', exact ? 'true' : 'false');
     await evalString(controller, js);

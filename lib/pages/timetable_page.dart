@@ -222,7 +222,8 @@ class _TimetablePageState extends State<TimetablePage> {
       await TimetableService.instance.save(
         TimetableData(
           courses: courses,
-          startDate: _data?.startDate,
+          startDate: _data?.startDate ??
+              TimetableService.semesterStart(DateTime.now()),
           totalWeeks: totalWeeks,
         ),
       );

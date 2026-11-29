@@ -148,11 +148,13 @@ class NetworkController extends ChangeNotifier {
       }
     }
 
-    // 通过 VPN 连接校园网时，DNS 不一定返回私有地址，
-    // 改为直接探测只在校园网内可达的教务地址。
+    // 通过 VPN 或校园网直连时，教务内网地址一定可达。
+    // 这个判断不依赖 DNS，也能覆盖校园网把域名解析成公网地址的情况。
     _vpnActive = await CookieService.isVpnActive();
-    if (_vpnActive && await _reachable(_jwglProbe)) {
-      _detail = '检测到 VPN，且教务内网地址可达';
+    if (await _reachable(_jwglProbe)) {
+      _detail = _vpnActive
+          ? '检测到 VPN，且教务内网地址可达'
+          : '教务内网地址可达，判定为校园网';
       return CampusNetwork.intranet;
     }
 
