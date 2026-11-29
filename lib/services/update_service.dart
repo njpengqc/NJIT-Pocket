@@ -8,6 +8,7 @@ class UpdateInfo {
     required this.pageUrl,
     required this.apkUrl,
     this.apkSize,
+    this.isPrerelease = false,
   });
 
   final String version;
@@ -15,6 +16,7 @@ class UpdateInfo {
   final String pageUrl;
   final String? apkUrl;
   final int? apkSize;
+  final bool isPrerelease;
 }
 
 class MirrorResult {
@@ -104,6 +106,7 @@ class UpdateService {
       pageUrl: (decoded['html_url'] ?? '').toString(),
       apkUrl: apkUrl,
       apkSize: apkSize,
+      isPrerelease: decoded['prerelease'] == true,
     );
   }
 

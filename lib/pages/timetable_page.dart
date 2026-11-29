@@ -235,6 +235,126 @@ class _TimetablePageState extends State<TimetablePage> {
     }
   }
 
+  Future<void> _addCourse() async {
+    final TimetableData? data = _data;
+    final int totalWeeks = data?.totalWeeks ?? 20;
+    final Course? course = await showDialog<Course>(
+      context: context,
+      builder: (_) => _CourseEditorDialog(
+        totalWeeks: totalWeeks,
+        initial: null,
+        forcedWeek: null,
+      ),
+    );
+    if (course == null || !mounted) return;
+    final List<Course> courses = <Course>[
+      ...?data?.courses,
+      course,
+    ];
+    await TimetableService.instance.save(
+      TimetableData(
+        courses: courses,
+        startDate: data?.startDate,
+        totalWeeks: totalWeeks,
+      ),
+    );
+    await _load();
+  }
+
+  Future<void> _editCourse(Course course, {bool temporary = false}) async {
+    final TimetableData? data = _data;
+    if (data == null) return;
+    final Course? draft = await showDialog<Course>(
+      context: context,
+      builder: (_) => _CourseEditorDialog(
+        totalWeeks: data.totalWeeks,
+        initial: course,
+        forcedWeek: temporary ? _week : null,
+      ),
+    );
+    if (draft == null || !mounted) return;
+
+    final List<Course> courses = List<Course>.from(data.courses);
+    final int index = courses.indexOf(course);
+    if (index < 0) return;
+
+    if (temporary) {
+      courses[index] = course.copyWith(
+        skipWeeks: <int>{...course.skipWeeks, _week},
+      );
+      courses.add(
+        draft.copyWith(
+          weeks: <int>[_week],
+          skipWeeks: <int>{},
+        ),
+      );
+    } else {
+      courses[index] = draft.copyWith(skipWeeks: course.skipWeeks);
+    }
+
+    await TimetableService.instance.save(
+      TimetableData(
+        courses: courses,
+        startDate: data.startDate,
+        totalWeeks: data.totalWeeks,
+      ),
+    );
+    await _load();
+  }
+
+  Future<void> _skipThisWeek(Course course) async {
+    final TimetableData? data = _data;
+    if (data == null) return;
+    final List<Course> courses = List<Course>.from(data.courses);
+    final int index = courses.indexOf(course);
+    if (index < 0) return;
+    courses[index] = course.copyWith(
+      skipWeeks: <int>{...course.skipWeeks, _week},
+    );
+    await TimetableService.instance.save(
+      TimetableData(
+        courses: courses,
+        startDate: data.startDate,
+        totalWeeks: data.totalWeeks,
+      ),
+    );
+    await _load();
+  }
+
+  Future<void> _deleteCourse(Course course) async {
+    final TimetableData? data = _data;
+    if (data == null) return;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('删除这门课程？'),
+        content: Text('${course.name} 将从本地课表中移除。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final List<Course> courses = List<Course>.from(data.courses)
+      ..remove(course);
+    await TimetableService.instance.save(
+      TimetableData(
+        courses: courses,
+        startDate: data.startDate,
+        totalWeeks: data.totalWeeks,
+      ),
+    );
+    await _load();
+  }
+
   Future<void> _clear() async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -268,6 +388,11 @@ class _TimetablePageState extends State<TimetablePage> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         actions: <Widget>[
+          IconButton(
+            tooltip: '添加课程',
+            onPressed: _addCourse,
+            icon: const Icon(Icons.add_rounded, size: 22),
+          ),
           PopupMenuButton<String>(
             tooltip: '导入课表',
             icon: const Icon(Icons.upload_file_rounded, size: 21),
@@ -344,6 +469,12 @@ class _TimetablePageState extends State<TimetablePage> {
           icon: const Icon(Icons.sync_rounded, size: 18),
           label: const Text('从 WakeUp 口令导入'),
         ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: _addCourse,
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('手动添加课程'),
+        ),
         const SizedBox(height: 18),
         Container(
           padding: const EdgeInsets.all(14),
@@ -418,7 +549,7 @@ class _TimetablePageState extends State<TimetablePage> {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SizedBox(
-              width: 46 + _dayNames.length * 64,
+              width: 54 + _dayNames.length * 78,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
                 child: Column(
@@ -432,15 +563,15 @@ class _TimetablePageState extends State<TimetablePage> {
                       ),
                       child: Row(
                         children: <Widget>[
-                          const SizedBox(width: 46),
+                          const SizedBox(width: 54),
                           for (final String day in _dayNames)
                             SizedBox(
-                              width: 64,
+                              width: 78,
                               child: Text(
                                 day,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -462,14 +593,14 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 
   Widget _buildGrid(List<Course> courses) {
-    const double rowHeight = 68;
+    const double rowHeight = 76;
     final ThemeData theme = Theme.of(context);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SizedBox(
-          width: 46,
+          width: 54,
           child: Column(
             children: <Widget>[
               for (int i = 0; i < _sectionTimes.length; i++)
@@ -481,7 +612,7 @@ class _TimetablePageState extends State<TimetablePage> {
                       Text(
                         '${i + 1}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -490,7 +621,7 @@ class _TimetablePageState extends State<TimetablePage> {
                       Text(
                         _sectionTimes[i].split('-').first,
                         style: TextStyle(
-                          fontSize: 8,
+                          fontSize: 9,
                           color: theme.colorScheme.onSurfaceVariant
                               .withOpacity(0.75),
                         ),
@@ -503,7 +634,7 @@ class _TimetablePageState extends State<TimetablePage> {
         ),
         for (int day = 1; day <= 7; day++)
           SizedBox(
-            width: 64,
+            width: 78,
             height: rowHeight * _sectionTimes.length,
             child: Stack(
                 children: <Widget>[
@@ -579,6 +710,46 @@ class _TimetablePageState extends State<TimetablePage> {
                       ? '每周'
                       : _compressWeeks(course.weeks),
                 ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _editCourse(course);
+                      },
+                      icon: const Icon(Icons.edit_rounded, size: 16),
+                      label: const Text('编辑'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _editCourse(course, temporary: true);
+                      },
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                      label: const Text('仅本周调整'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _skipThisWeek(course);
+                      },
+                      child: const Text('本周停课'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _deleteCourse(course);
+                      },
+                      child: Text(
+                        '删除',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -631,6 +802,310 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 }
 
+class _CourseEditorDialog extends StatefulWidget {
+  const _CourseEditorDialog({
+    required this.totalWeeks,
+    required this.initial,
+    required this.forcedWeek,
+  });
+
+  final int totalWeeks;
+  final Course? initial;
+  final int? forcedWeek;
+
+  @override
+  State<_CourseEditorDialog> createState() => _CourseEditorDialogState();
+}
+
+class _CourseEditorDialogState extends State<_CourseEditorDialog> {
+  static const List<int> _palette = <int>[
+    0xFF4CAF50,
+    0xFF2196F3,
+    0xFFFF9800,
+    0xFFF44336,
+    0xFFE6B422,
+    0xFFE91E63,
+    0xFF00BCD4,
+    0xFF3F51B5,
+    0xFFAB47BC,
+    0xFF009688,
+    0xFF673AB7,
+  ];
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _teacher;
+  late final TextEditingController _classroom;
+  late final TextEditingController _weeks;
+  late int _day;
+  late int _start;
+  late int _end;
+
+  @override
+  void initState() {
+    super.initState();
+    final Course? initial = widget.initial;
+    _name = TextEditingController(text: initial?.name ?? '');
+    _teacher = TextEditingController(text: initial?.teacher ?? '');
+    _classroom = TextEditingController(text: initial?.classroom ?? '');
+    _weeks = TextEditingController(
+      text: widget.forcedWeek != null
+          ? '${widget.forcedWeek}'
+          : (initial == null || initial.weeks.isEmpty
+              ? '1-${widget.totalWeeks}'
+              : _formatWeeks(initial.weeks)),
+    );
+    _day = initial?.dayOfWeek ?? 1;
+    _start = initial?.startSection ?? 1;
+    _end = initial?.endSection ?? _start;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _teacher.dispose();
+    _classroom.dispose();
+    _weeks.dispose();
+    super.dispose();
+  }
+
+  List<int> _parseWeeks(String raw) {
+    final Set<int> result = <int>{};
+    for (String token in raw.split(RegExp(r'[,，、\s]+'))) {
+      token = token.trim();
+      if (token.isEmpty) continue;
+      if (token.contains('-')) {
+        final List<String> parts = token.split('-');
+        final int? a = int.tryParse(parts.first);
+        final int? b = int.tryParse(parts.last);
+        if (a != null && b != null) {
+          for (int i = a; i <= b; i++) {
+            if (i >= 1 && i <= widget.totalWeeks) result.add(i);
+          }
+        }
+      } else {
+        final int? value = int.tryParse(token);
+        if (value != null && value >= 1 && value <= widget.totalWeeks) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList()..sort();
+  }
+
+  String _formatWeeks(List<int> weeks) {
+    final List<int> sorted = List<int>.from(weeks)..sort();
+    final List<String> parts = <String>[];
+    int start = sorted.first;
+    int previous = start;
+    for (int i = 1; i < sorted.length; i++) {
+      if (sorted[i] == previous + 1) {
+        previous = sorted[i];
+        continue;
+      }
+      parts.add(start == previous ? '$start' : '$start-$previous');
+      start = previous = sorted[i];
+    }
+    parts.add(start == previous ? '$start' : '$start-$previous');
+    return parts.join(',');
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final List<int> weeks = widget.forcedWeek != null
+        ? <int>[widget.forcedWeek!]
+        : _parseWeeks(_weeks.text);
+    if (weeks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写有效的周次，例如 1-16')),
+      );
+      return;
+    }
+    final int start = _start;
+    final int end = _end < start ? start : _end;
+    final Course? initial = widget.initial;
+    final int color = initial?.color ??
+        _palette[_name.text.trim().hashCode.abs() % _palette.length];
+    Navigator.of(context).pop(
+      Course(
+        name: _name.text.trim(),
+        teacher: _teacher.text.trim(),
+        classroom: _classroom.text.trim(),
+        dayOfWeek: _day,
+        startSection: start,
+        endSection: end,
+        weeks: weeks,
+        color: color,
+        skipWeeks: initial?.skipWeeks ?? const <int>{},
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool temporary = widget.forcedWeek != null;
+    return AlertDialog(
+      title: Text(
+        temporary
+            ? '调整第 ${widget.forcedWeek} 周'
+            : (widget.initial == null ? '添加课程' : '编辑课程'),
+      ),
+      content: SizedBox(
+        width: 430,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(
+                    labelText: '课程名称',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  validator: (String? value) =>
+                      (value == null || value.trim().isEmpty)
+                          ? '请输入课程名称'
+                          : null,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextFormField(
+                        controller: _teacher,
+                        decoration: const InputDecoration(
+                          labelText: '教师',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _classroom,
+                        decoration: const InputDecoration(
+                          labelText: '上课地点',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        value: _day,
+                        decoration: const InputDecoration(
+                          labelText: '星期',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: <DropdownMenuItem<int>>[
+                          for (int i = 1; i <= 7; i++)
+                            DropdownMenuItem<int>(
+                              value: i,
+                              child: Text('周${_weekLabel(i)}'),
+                            ),
+                        ],
+                        onChanged: (int? value) =>
+                            setState(() => _day = value ?? 1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        value: _start,
+                        decoration: const InputDecoration(
+                          labelText: '开始节',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: <DropdownMenuItem<int>>[
+                          for (int i = 1; i <= 11; i++)
+                            DropdownMenuItem<int>(
+                              value: i,
+                              child: Text('第 $i 节'),
+                            ),
+                        ],
+                        onChanged: (int? value) =>
+                            setState(() => _start = value ?? 1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        value: _end,
+                        decoration: const InputDecoration(
+                          labelText: '结束节',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: <DropdownMenuItem<int>>[
+                          for (int i = 1; i <= 11; i++)
+                            DropdownMenuItem<int>(
+                              value: i,
+                              child: Text('第 $i 节'),
+                            ),
+                        ],
+                        onChanged: (int? value) =>
+                            setState(() => _end = value ?? _start),
+                      ),
+                    ),
+                  ],
+                ),
+                if (!temporary) ...<Widget>[
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _weeks,
+                    decoration: const InputDecoration(
+                      labelText: '周次',
+                      hintText: '例如 1-16，或 1,3,5,7',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ] else ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    '只会调整第 ${widget.forcedWeek} 周，其他周保持不变。',
+                    style: const TextStyle(fontSize: 11.5, height: 1.5),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('保存')),
+      ],
+    );
+  }
+
+  String _weekLabel(int day) {
+    const List<String> labels = <String>[
+      '一',
+      '二',
+      '三',
+      '四',
+      '五',
+      '六',
+      '日',
+    ];
+    return labels[day - 1];
+  }
+}
 class _CourseBlock extends StatelessWidget {
   const _CourseBlock({required this.course, required this.onTap});
 
@@ -643,10 +1118,10 @@ class _CourseBlock extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
           color: color.withOpacity(0.16),
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: color.withOpacity(0.45), width: 0.8),
         ),
         child: Column(
@@ -657,24 +1132,25 @@ class _CourseBlock extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 9.5,
-                height: 1.28,
+                fontSize: 11,
+                height: 1.25,
                 fontWeight: FontWeight.w600,
                 color: color,
               ),
             ),
-            if (course.classroom.isNotEmpty &&
-                course.endSection > course.startSection)
+            if (course.classroom.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 2),
               Text(
                 course.classroom,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 8,
+                  fontSize: 9,
                   height: 1.3,
-                  color: color.withOpacity(0.85),
+                  color: color.withOpacity(0.9),
                 ),
               ),
+            ],
           ],
         ),
       ),

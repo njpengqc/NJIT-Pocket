@@ -13,6 +13,7 @@ class Course {
     required this.endSection,
     required this.weeks,
     required this.color,
+    this.skipWeeks = const <int>{},
   });
 
   final String name;
@@ -23,8 +24,34 @@ class Course {
   final int endSection;
   final List<int> weeks;
   final int color; // ARGB
+  final Set<int> skipWeeks;
 
-  bool isActive(int week) => weeks.isEmpty || weeks.contains(week);
+  bool isActive(int week) =>
+      !skipWeeks.contains(week) && (weeks.isEmpty || weeks.contains(week));
+
+  Course copyWith({
+    String? name,
+    String? teacher,
+    String? classroom,
+    int? dayOfWeek,
+    int? startSection,
+    int? endSection,
+    List<int>? weeks,
+    int? color,
+    Set<int>? skipWeeks,
+  }) {
+    return Course(
+      name: name ?? this.name,
+      teacher: teacher ?? this.teacher,
+      classroom: classroom ?? this.classroom,
+      dayOfWeek: dayOfWeek ?? this.dayOfWeek,
+      startSection: startSection ?? this.startSection,
+      endSection: endSection ?? this.endSection,
+      weeks: weeks ?? this.weeks,
+      color: color ?? this.color,
+      skipWeeks: skipWeeks ?? this.skipWeeks,
+    );
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'name': name,
@@ -35,6 +62,7 @@ class Course {
         'endSection': endSection,
         'weeks': weeks,
         'color': color,
+        'skipWeeks': skipWeeks.toList(),
       };
 
   factory Course.fromJson(Map<String, dynamic> json) {
@@ -50,6 +78,10 @@ class Course {
               .toList() ??
           <int>[],
       color: (json['color'] as num?)?.toInt() ?? 0xFF4CAF50,
+      skipWeeks: (json['skipWeeks'] as List<dynamic>?)
+              ?.map((dynamic e) => (e as num).toInt())
+              .toSet() ??
+          <int>{},
     );
   }
 }

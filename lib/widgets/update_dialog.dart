@@ -19,6 +19,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   String? _error;
   UpdateInfo? _info;
   bool _upToDate = false;
+  bool _preview = false;
   List<MirrorResult> _mirrors = <MirrorResult>[];
   int _selected = 0;
 
@@ -31,6 +32,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   @override
   void initState() {
     super.initState();
+    _preview = widget.includePrerelease;
     _run();
   }
 
@@ -48,35 +50,31 @@ class _UpdateDialogState extends State<UpdateDialog> {
     });
 
     final UpdateInfo? info = await UpdateService.instance.fetchLatest(
-      includePrerelease: widget.includePrerelease,
+      includePrerelease: _preview,
     );
     if (!mounted) return;
     if (info == null) {
       setState(() {
         _loading = false;
-        _error = '无法获取更新信息，请检查网络后重试';
+        _error = _preview
+            ? '暂时无法获取预览版信息，请检查网络后重试'
+            : '暂时没有正式版发布，可切换到预览版查看';
       });
       return;
     }
 
-    if (!UpdateService.instance.isNewer(info.version, AppInfo.version)) {
-      setState(() {
-        _loading = false;
-        _info = info;
-        _upToDate = true;
-      });
-      return;
-    }
-
-    final String? target = info.apkUrl;
     List<MirrorResult> mirrors = <MirrorResult>[];
-    if (target != null && target.isNotEmpty) {
-      mirrors = await UpdateService.instance.testMirrors(target);
+    if (info.apkUrl != null && info.apkUrl!.isNotEmpty) {
+      mirrors = await UpdateService.instance.testMirrors(info.apkUrl!);
     }
     if (!mounted) return;
     setState(() {
       _loading = false;
       _info = info;
+      _upToDate = !UpdateService.instance.isNewer(
+        info.version,
+        AppInfo.version,
+      );
       _mirrors = mirrors;
       _selected = mirrors.indexWhere((MirrorResult m) => m.available);
       if (_selected < 0) _selected = 0;
@@ -107,47 +105,24 @@ class _UpdateDialogState extends State<UpdateDialog> {
               )
             : _error != null
                 ? Text(_error!, style: const TextStyle(height: 1.5))
-                : _upToDate
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          const Row(
-                            children: <Widget>[
-                              Icon(
-                                Icons.check_circle_rounded,
-                                size: 20,
-                                color: Color(0xFF16A34A),
-                              ),
-                              SizedBox(width: 8),
-                              Text('当前已是最新版本'),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${AppInfo.version} · ${AppInfo.channel}',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ],
-                      )
-                    : _downloading
-                        ? _buildDownloading()
-                        : _buildUpdateContent(),
+                : _downloading
+                    ? _buildDownloading()
+                    : _buildUpdateContent(),
       ),
       actions: <Widget>[
         if (_error != null)
           TextButton(onPressed: _run, child: const Text('重试')),
-        if (!_loading && !_upToDate && _error == null && hasApk) ...<Widget>[
+        if (!_loading && _error == null && hasApk) ...<Widget>[
           TextButton(
             onPressed: _downloading ? null : _openBrowser,
             child: const Text('浏览器下载'),
           ),
           FilledButton(
             onPressed: _downloading ? null : _start,
-            child: Text(_downloadedPath == null ? '下载并安装' : '继续安装'),
+            child: Text(_actionLabel()),
           ),
         ],
-        if (!_loading && !_upToDate && _error == null && !hasApk)
+        if (!_loading && _error == null && !hasApk)
           FilledButton(
             onPressed: () {
               final String url = _info?.pageUrl ?? '';
@@ -161,6 +136,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
         ),
       ],
     );
+  }
+
+  String _actionLabel() {
+    if (_downloadedPath != null) return '继续安装';
+    final UpdateInfo? info = _info;
+    if (info != null &&
+        UpdateService.instance.isNewer(info.version, AppInfo.version)) {
+      return '下载并安装';
+    }
+    return '重新安装';
   }
 
   Widget _buildDownloading() {
@@ -195,19 +180,47 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   Widget _buildUpdateContent() {
     final UpdateInfo info = _info!;
+    final bool newer = UpdateService.instance.isNewer(
+      info.version,
+      AppInfo.version,
+    );
+    final String channelLabel = info.isPrerelease ? '预览版' : '正式版';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        SegmentedButton<bool>(
+          segments: const <ButtonSegment<bool>>[
+            ButtonSegment<bool>(value: false, label: Text('正式版')),
+            ButtonSegment<bool>(value: true, label: Text('预览版')),
+          ],
+          selected: <bool>{_preview},
+          showSelectedIcon: false,
+          onSelectionChanged: (Set<bool> selection) {
+            if (selection.isEmpty || selection.first == _preview) return;
+            setState(() => _preview = selection.first);
+            _run();
+          },
+        ),
+        const SizedBox(height: 12),
         Text(
-          '发现新版本 ${info.version}',
+          newer
+              ? '发现新版本 ${info.version}'
+              : '当前已是$channelLabel最新版本 ${info.version}',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
-          '当前版本 ${AppInfo.version} · ${AppInfo.channel}',
+          '当前 ${AppInfo.version} · ${AppInfo.channel} · 最新$channelLabel ${info.version}',
           style: const TextStyle(fontSize: 11),
         ),
+        if (!newer) ...<Widget>[
+          const SizedBox(height: 6),
+          Text(
+            '可以重新下载并安装当前最新$channelLabel。',
+            style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+          ),
+        ],
         if (_installMessage != null) ...<Widget>[
           const SizedBox(height: 10),
           Container(
