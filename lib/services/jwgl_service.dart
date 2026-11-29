@@ -458,11 +458,64 @@ JSON.stringify(window.__njitFetch || null)
     }
 
     if (onCampus) {
-      const String direct = 'http://jwjxnew.njit.edu.cn';
-      await prefs.setString(_cacheKey(onCampus), direct);
-      return direct;
+      // 不缓存直连兜底地址：它可能只是未登录时的跳转地址。
+      return 'http://jwjxnew.njit.edu.cn';
     }
     throw JwglException('无法进入教务系统，请先登录信息门户后重试');
+  }
+
+  /// 通过门户应用入口重新建立教务登录态。
+  Future<bool> _refreshSession({required bool onCampus}) async {
+    try {
+      final String? appUrl = await PortalService.instance.launchApp(
+        PortalService.jwglAppId,
+        intranet: onCampus,
+      );
+      final String? base = _baseFrom(appUrl);
+      if (base != null) {
+        final SharedPreferences prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_cacheKey(onCampus), base);
+        return true;
+      }
+    } catch (_) {
+      // ignore
+    }
+    return false;
+  }
+
+  /// 教务首页是否真的打开了，而不是跳到统一身份认证登录页。
+  Future<bool> _servicePageOk(String base) async {
+    return await runHeadlessPage<bool>(
+          url: '$base/jwglxt/xtgl/index_initMenu.html',
+          timeout: const Duration(seconds: 30),
+          action: (InAppWebViewController controller) async {
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+            final String url =
+                (await controller.getUrl())?.toString() ?? '';
+            if (url.contains('login_slogin') ||
+                url.contains('authserver')) {
+              return false;
+            }
+            final dynamic title =
+                await controller.evaluateJavascript(source: 'document.title');
+            if (title is String && title.contains('登录')) return false;
+            return true;
+          },
+        ) ??
+        false;
+  }
+
+  /// 取可用的教务根地址；登录态失效时先重新走一次门户应用。
+  Future<String> _baseUrlWithSession({required bool onCampus}) async {
+    String base = await _baseUrl(onCampus: onCampus);
+    if (await _servicePageOk(base)) return base;
+
+    await clearBaseCache();
+    if (await _refreshSession(onCampus: onCampus)) {
+      base = await _baseUrl(onCampus: onCampus);
+      if (await _servicePageOk(base)) return base;
+    }
+    throw JwglException('教务登录已失效，请重新登录信息门户后重试');
   }
 
   /// 从门户返回的业务地址里截出教务根地址（/jwglxt 之前的部分）。
@@ -635,35 +688,51 @@ JSON.stringify(window.__njitFetch || null)
     return lines.join('\n');
   }
 
+  bool _isLoginInfo(String url, String title) {
+    final String lower = url.toLowerCase();
+    return lower.contains('login') ||
+        lower.contains('authserver') ||
+        title.contains('登录') ||
+        title.contains('统一身份认证');
+  }
+
   Future<String?> _extract({
     required String path,
     required String script,
     required bool onCampus,
     String? preScript,
   }) async {
-    final String base = await _baseUrl(onCampus: onCampus);
-    final String url = path.startsWith('http') ? path : '$base$path';
-    final String? raw = await runHeadlessPage<String>(
-      url: url,
-      timeout: const Duration(seconds: 55),
-      action: (InAppWebViewController controller) async {
-        if (preScript != null) {
-          await controller.evaluateJavascript(source: preScript);
-          await Future<void>.delayed(const Duration(milliseconds: 1800));
-        }
-        for (int i = 0; i < 10; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 700));
-          final dynamic result =
-              await controller.evaluateJavascript(source: script);
-          if (result is String && result.isNotEmpty) return result;
-        }
-        return null;
-      },
-    );
-    if (raw == null || raw.isEmpty) {
-      throw JwglException('未能读取教务页面，登录可能已过期');
+    for (int attempt = 0; attempt < 2; attempt++) {
+      final String base = await _baseUrl(onCampus: onCampus);
+      final String url = path.startsWith('http') ? path : '$base$path';
+      final String? raw = await runHeadlessPage<String>(
+        url: url,
+        timeout: const Duration(seconds: 55),
+        action: (InAppWebViewController controller) async {
+          if (preScript != null) {
+            await controller.evaluateJavascript(source: preScript);
+            await Future<void>.delayed(const Duration(milliseconds: 1800));
+          }
+          for (int i = 0; i < 10; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 700));
+            final dynamic result =
+                await controller.evaluateJavascript(source: script);
+            if (result is String && result.isNotEmpty) {
+              final (String, String) info = await _pageInfo(controller);
+              if (_isLoginInfo(info.$1, info.$2)) return null;
+              return result;
+            }
+          }
+          return null;
+        },
+      );
+      if (raw != null && raw.isNotEmpty) return raw;
+      if (attempt == 0) {
+        await clearBaseCache();
+        await _refreshSession(onCampus: onCampus);
+      }
     }
-    return raw;
+    throw JwglException('教务登录已失效，请重新登录信息门户后重试');
   }
 
   Future<List<ExamInfo>> fetchExams({required bool onCampus}) async {
@@ -710,7 +779,7 @@ JSON.stringify(window.__njitFetch || null)
   }
 
   Future<StudentProfile> fetchProfile({required bool onCampus}) async {
-    final String base = await _baseUrl(onCampus: onCampus);
+    final String base = await _baseUrlWithSession(onCampus: onCampus);
     final List<String> candidates = <String>[];
     try {
       candidates.addAll(await _discoverMenuUrls(base, '学籍信息'));
@@ -874,7 +943,7 @@ JSON.stringify(window.__njitFetch || null)
   // ---------------------------------------------------------------- 培养方案
 
   Future<String> fetchTrainingPlan({required bool onCampus}) async {
-    final String base = await _baseUrl(onCampus: onCampus);
+    final String base = await _baseUrlWithSession(onCampus: onCampus);
     final List<String> candidates = <String>[];
 
     // 教务首页左侧菜单里就有「培养方案」的真实地址，优先按菜单找，

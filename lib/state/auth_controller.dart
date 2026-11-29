@@ -68,6 +68,11 @@ class AuthController extends ChangeNotifier {
     );
     if (alive) {
       _status = AuthStatus.loggedIn;
+      // 恢复登录态时同步记录当前网络，否则进入教务时会被误判为未登录，
+      // 再次弹出登录页。
+      _intranetLoggedIn = intranet;
+      _externalLoggedIn = !intranet;
+      _sessionExpired = false;
       _notify();
       return;
     }
@@ -247,9 +252,10 @@ class AuthController extends ChangeNotifier {
   }
 
   /// 用户在应用内网页里手动完成登录后调用。
-  void markLoggedIn({String? username}) {
+  void markLoggedIn({String? username, bool intranet = false}) {
     _status = AuthStatus.loggedIn;
-    _externalLoggedIn = true;
+    _intranetLoggedIn = intranet;
+    _externalLoggedIn = !intranet;
     _sessionExpired = false;
     _message = null;
     if (username != null && username.isNotEmpty) {
