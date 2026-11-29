@@ -272,17 +272,6 @@ class _HomePageState extends State<HomePage> {
 
     final List<Widget> sections = <Widget>[];
 
-    if (_query.isEmpty) {
-      sections.addAll(<Widget>[
-        const SizedBox(height: 18),
-        _AccountCard(onLogin: _openLogin),
-        const SizedBox(height: 10),
-        _WeatherCard(
-          onRefresh: () => context.read<WeatherController>().load(force: true),
-        ),
-      ]);
-    }
-
     if (_query.isEmpty && lastSite != null) {
       sections.addAll(<Widget>[
         const SizedBox(height: 20),

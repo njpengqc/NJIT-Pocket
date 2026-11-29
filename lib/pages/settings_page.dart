@@ -23,7 +23,7 @@ class SettingsPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          '我的',
+          '设置',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
       ),

@@ -1,0 +1,318 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../state/auth_controller.dart';
+import '../theme/app_theme.dart';
+import 'login_page.dart';
+import 'settings_page.dart';
+
+/// 我的：学生个人信息；设置移到右上角入口。
+class ProfilePage extends StatelessWidget {
+  const ProfilePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final AuthController auth = context.watch<AuthController>();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          '我的',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
+        actions: <Widget>[
+          IconButton(
+            tooltip: '设置',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+            ),
+            icon: const Icon(Icons.settings_rounded, size: 21),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: <Color>[
+                  theme.colorScheme.primary,
+                  theme.colorScheme.primary.withOpacity(0.72),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 27,
+                  backgroundColor: Colors.white.withOpacity(0.18),
+                  child: Text(
+                    auth.isLoggedIn
+                        ? (auth.username?.isNotEmpty == true
+                            ? auth.username!.substring(0, 1)
+                            : 'N')
+                        : 'N',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        auth.isLoggedIn
+                            ? (auth.username ?? '信息门户账号')
+                            : '未登录',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        auth.isLoggedIn
+                            ? '信息门户已登录 · 学号 / 账号'
+                            : '登录后可同步教务与个人信息',
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.76),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!auth.isLoggedIn)
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const LoginPage(),
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: theme.colorScheme.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('登录', style: TextStyle(fontSize: 12)),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: <Widget>[
+              Text(
+                '学籍信息',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '后续从教务同步',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            decoration: BoxDecoration(
+              color: AppTheme.cardColor(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.borderColor(context)),
+            ),
+            child: Column(
+              children: <Widget>[
+                _InfoRow(label: '姓名', value: '待同步'),
+                _InfoRow(label: '学院', value: '待同步'),
+                _InfoRow(label: '专业', value: '待同步'),
+                _InfoRow(label: '班级', value: '待同步'),
+                _InfoRow(
+                  label: '学号',
+                  value: auth.username ?? '未登录',
+                  last: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (BuildContext dialogContext) => AlertDialog(
+                title: const Text('从教务获取'),
+                content: const Text(
+                  '学籍信息将在后续版本从教务系统自动同步；当前可先在「入口 → 教务系统」中查看。',
+                  style: TextStyle(height: 1.6),
+                ),
+                actions: <Widget>[
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('知道了'),
+                  ),
+                ],
+              ),
+            ),
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: const Text('从教务同步学籍信息'),
+          ),
+          const SizedBox(height: 22),
+          _LinkTile(
+            icon: Icons.settings_rounded,
+            title: '设置与关于',
+            subtitle: '主题、网络、缓存、检查更新',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+            ),
+          ),
+          if (auth.isLoggedIn) ...<Widget>[
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: () => auth.logout(),
+              child: Text(
+                '退出信息门户登录',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.last = false,
+  });
+
+  final String label;
+  final String value;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : Border(
+                bottom: BorderSide(
+                  color: AppTheme.borderColor(context),
+                  width: 0.6,
+                ),
+              ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            value,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkTile extends StatelessWidget {
+  const _LinkTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Material(
+      color: AppTheme.cardColor(context),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.borderColor(context)),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(icon, size: 20, color: theme.colorScheme.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 10.5,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: theme.colorScheme.onSurfaceVariant.withOpacity(0.6),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -86,6 +86,17 @@ class Sites {
           '数据保存在本地，仅在手动刷新时访问学习通，不会后台定时抓取。',
     ),
     Site(
+      id: 'vpn',
+      name: 'VPN 访问',
+      summary: '校外访问校内资源与配置说明',
+      category: SiteCategory.study,
+      icon: Icons.vpn_lock_rounded,
+      colors: <Color>[Color(0xFF0F766E), Color(0xFF14B8A6)],
+      url: 'https://it.njit.edu.cn/cyfw/xxfw1/xwfw.htm',
+      note: '学校信息化中心的校外访问说明页；校外访问教务、报修等校内系统前，'
+          '请先按页面说明连接学校 VPN 或使用 WebVPN。',
+    ),
+    Site(
       id: 'sports',
       name: '体育场馆预约',
       summary: '羽毛球、乒乓球等场地预约',

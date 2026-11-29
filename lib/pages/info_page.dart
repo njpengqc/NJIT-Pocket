@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../data/sites.dart';
-import '../models/site.dart';
+import '../models/xxt_item.dart';
 import '../services/weather_service.dart';
+import '../state/chaoxing_controller.dart';
 import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
-import 'calendar_page.dart';
 import 'notice_page.dart';
-import 'wechat_guide_page.dart';
 
-/// 信息页：天气概况 + 校园信息快捷入口。
+/// 信息页：天气与学习通动态，不再重复「入口」里的服务卡片。
 class InfoPage extends StatelessWidget {
   const InfoPage({super.key});
 
@@ -19,7 +17,7 @@ class InfoPage extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final WeatherController weather = context.watch<WeatherController>();
     final WeatherData? data = weather.data;
-    final Site? mess = Sites.byId('mess');
+    final ChaoxingController xxt = context.watch<ChaoxingController>();
 
     return Scaffold(
       appBar: AppBar(
@@ -37,189 +35,263 @@ class InfoPage extends StatelessWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
-        children: <Widget>[
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: <Color>[
-                  theme.colorScheme.primary,
-                  theme.colorScheme.primary.withOpacity(0.7),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(22),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await context.read<WeatherController>().load(force: true);
+          if (xxt.isLoggedIn) await xxt.refresh();
+        },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+          children: <Widget>[
+            _WeatherPanel(data: data, weather: weather),
+            const SizedBox(height: 22),
+            Row(
+              children: <Widget>[
+                Text(
+                  '学习通动态',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NoticePage(),
+                    ),
+                  ),
+                  child: const Text('查看全部', style: TextStyle(fontSize: 11)),
+                ),
+              ],
             ),
-            child: data == null
-                ? Row(
-                    children: <Widget>[
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
+            if (!xxt.isLoggedIn)
+              _EmptyInfoCard(
+                icon: Icons.lock_outline_rounded,
+                text: '学习通未登录，登录后可查看作业、考试与通知。',
+                actionLabel: '去登录',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const NoticePage()),
+                ),
+              )
+            else if (xxt.items.isEmpty)
+              _EmptyInfoCard(
+                icon: Icons.inbox_rounded,
+                text: '暂无缓存动态，打开学习通手动刷新。',
+                actionLabel: '打开学习通',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const NoticePage()),
+                ),
+              )
+            else
+              for (final XxtItem item in xxt.items.take(3))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _InfoItem(
+                    item: item,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const NoticePage(),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          weather.loading ? '正在获取天气…' : '天气暂时不可用',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                          ),
-                        ),
+                    ),
+                  ),
+                ),
+            const SizedBox(height: 16),
+            Text(
+              '更多信息聚合将在后续版本加入。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 10.5,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeatherPanel extends StatelessWidget {
+  const _WeatherPanel({required this.data, required this.weather});
+
+  final WeatherData? data;
+  final WeatherController weather;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: <Color>[
+            theme.colorScheme.primary,
+            theme.colorScheme.primary.withOpacity(0.7),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: data == null
+          ? Row(
+              children: <Widget>[
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    weather.loading
+                        ? '正在获取天气…'
+                        : (weather.error ?? '天气暂时不可用'),
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ),
+                if (!weather.loading)
+                  TextButton(
+                    onPressed: () =>
+                        context.read<WeatherController>().load(force: true),
+                    child: const Text(
+                      '重试',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${data!.temperature.round()}°',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 46,
+                        fontWeight: FontWeight.w300,
+                        height: 1,
                       ),
-                      if (!weather.loading)
-                        TextButton(
-                          onPressed: () =>
-                              context.read<WeatherController>().load(force: true),
-                          child: const Text(
-                            '重试',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        ),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            '${data.temperature.round()}°',
+                            data!.description,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 46,
-                              fontWeight: FontWeight.w300,
-                              height: 1,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
+                          const SizedBox(height: 3),
+                          Text(
+                            '体感 ${data!.feelsLike.round()}° · ${data!.city}',
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.75),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (data!.alerts.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.13),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        for (final String alert in data!.alerts)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                Text(
-                                  data.description,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 14,
+                                  color: Color(0xFFFFE082),
                                 ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '体感 ${data.feelsLike.round()}° · ${data.city}',
-                                  style: TextStyle(
-                                    color: Colors.white.withOpacity(0.75),
-                                    fontSize: 11,
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    alert,
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFF8E1),
+                                      fontSize: 10.5,
+                                      height: 1.45,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ],
-                      ),
-                      if (data.alerts.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.13),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              for (final String alert in data.alerts)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      const Icon(
-                                        Icons.warning_amber_rounded,
-                                        size: 14,
-                                        color: Color(0xFFFFE082),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Expanded(
-                                        child: Text(
-                                          alert,
-                                          style: const TextStyle(
-                                            color: Color(0xFFFFF8E1),
-                                            fontSize: 10.5,
-                                            height: 1.45,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
-          ),
-          const SizedBox(height: 22),
-          Text(
-            '校园信息',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
+                ],
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
-          _InfoTile(
-            icon: Icons.notifications_active_rounded,
-            color: const Color(0xFF1E88E5),
-            title: '学习通通知',
-            subtitle: '作业、考试与通知，手动刷新',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const NoticePage()),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _InfoTile(
-            icon: Icons.calendar_month_rounded,
-            color: const Color(0xFF0F766E),
-            title: '校历',
-            subtitle: '查看学年校历图片',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const CalendarPage()),
-            ),
-          ),
-          if (mess != null) ...<Widget>[
-            const SizedBox(height: 10),
-            _InfoTile(
-              icon: Icons.mark_email_unread_rounded,
-              color: const Color(0xFF7C3AED),
-              title: '消息中心',
-              subtitle: '微信专属服务',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => WeChatGuidePage(site: mess),
-                ),
+    );
+  }
+}
+
+class _EmptyInfoCard extends StatelessWidget {
+  const _EmptyInfoCard({
+    required this.icon,
+    required this.text,
+    required this.actionLabel,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String text;
+  final String actionLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.cardColor(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11,
+                height: 1.5,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          ],
-          const SizedBox(height: 22),
-          Text(
-            '更多信息聚合将在后续版本加入。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 10.5,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+          ),
+          TextButton(
+            onPressed: onTap,
+            child: Text(actionLabel, style: const TextStyle(fontSize: 11)),
           ),
         ],
       ),
@@ -227,19 +299,10 @@ class InfoPage extends StatelessWidget {
   }
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
+class _InfoItem extends StatelessWidget {
+  const _InfoItem({required this.item, required this.onTap});
 
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
+  final XxtItem item;
   final VoidCallback onTap;
 
   @override
@@ -247,54 +310,54 @@ class _InfoTile extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     return Material(
       color: AppTheme.cardColor(context),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppTheme.borderColor(context)),
           ),
           child: Row(
             children: <Widget>[
               Container(
-                width: 38,
-                height: 38,
+                width: 4,
+                height: 28,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(11),
+                  color: theme.colorScheme.primary,
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                child: Icon(icon, size: 20, color: color),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      subtitle,
+                      <String>[
+                        item.kind.label,
+                        if (item.source.isNotEmpty) item.source,
+                        if (item.deadline != null) item.deadlineText,
+                      ].join(' · '),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
+                        fontSize: 10,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 19,
-                color: theme.colorScheme.onSurfaceVariant.withOpacity(0.6),
               ),
             ],
           ),

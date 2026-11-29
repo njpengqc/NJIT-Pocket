@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'home_page.dart';
 import 'info_page.dart';
-import 'settings_page.dart';
+import 'profile_page.dart';
 import 'timetable_page.dart';
 
 /// 底部导航容器：入口 / 课表 / 信息 / 我的。
@@ -20,7 +20,7 @@ class _MainShellState extends State<MainShell> {
     HomePage(onOpenSettings: () => _select(3)),
     const TimetablePage(),
     const InfoPage(),
-    const SettingsPage(),
+    const ProfilePage(),
   ];
 
   void _select(int index) {
