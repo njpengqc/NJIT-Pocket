@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_info.dart';
 import '../services/launcher_service.dart';
+import '../services/update_installer.dart';
 import '../services/update_service.dart';
 
 class UpdateDialog extends StatefulWidget {
@@ -21,6 +22,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
   List<MirrorResult> _mirrors = <MirrorResult>[];
   int _selected = 0;
 
+  bool _downloading = false;
+  int _received = 0;
+  int _total = 0;
+  String? _downloadedPath;
+  String? _installMessage;
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +40,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _error = null;
       _upToDate = false;
       _mirrors = <MirrorResult>[];
+      _downloading = false;
+      _downloadedPath = null;
+      _installMessage = null;
+      _received = 0;
+      _total = 0;
     });
 
     final UpdateInfo? info = await UpdateService.instance.fetchLatest(
@@ -73,8 +85,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final bool hasApk = _info?.apkUrl != null && _info!.apkUrl!.isNotEmpty;
     return AlertDialog(
-      title: const Text('检查更新'),
+      title: const Text('软件更新'),
       content: SizedBox(
         width: 440,
         child: _loading
@@ -88,7 +101,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                     SizedBox(width: 12),
-                    Text('正在检查更新并测试镜像…', style: TextStyle(fontSize: 12)),
+                    Text('正在检查更新…', style: TextStyle(fontSize: 12)),
                   ],
                 ),
               )
@@ -112,22 +125,29 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'v${AppInfo.version} (${AppInfo.channel})',
+                            '${AppInfo.version} · ${AppInfo.channel}',
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ],
                       )
-                    : _buildUpdateContent(),
+                    : _downloading
+                        ? _buildDownloading()
+                        : _buildUpdateContent(),
       ),
       actions: <Widget>[
         if (_error != null)
           TextButton(onPressed: _run, child: const Text('重试')),
-        if (!_loading && !_upToDate && _error == null && _info?.apkUrl != null)
-          FilledButton(
-            onPressed: _download,
-            child: const Text('下载更新'),
+        if (!_loading && !_upToDate && _error == null && hasApk) ...<Widget>[
+          TextButton(
+            onPressed: _downloading ? null : _openBrowser,
+            child: const Text('浏览器下载'),
           ),
-        if (!_loading && !_upToDate && _error == null && _info?.apkUrl == null)
+          FilledButton(
+            onPressed: _downloading ? null : _start,
+            child: Text(_downloadedPath == null ? '下载并安装' : '继续安装'),
+          ),
+        ],
+        if (!_loading && !_upToDate && _error == null && !hasApk)
           FilledButton(
             onPressed: () {
               final String url = _info?.pageUrl ?? '';
@@ -137,7 +157,37 @@ class _UpdateDialogState extends State<UpdateDialog> {
           ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: const Text('稍后'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDownloading() {
+    final double? value =
+        _total > 0 ? (_received / _total).clamp(0, 1).toDouble() : null;
+    final int percent = _total > 0 ? (_received * 100 ~/ _total) : 0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          '正在下载 ${AppInfo.version} 更新…',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        LinearProgressIndicator(value: value),
+        const SizedBox(height: 8),
+        Text(
+          _total > 0
+              ? '$percent% · ${_formatBytes(_received)} / ${_formatBytes(_total)}'
+              : '已下载 ${_formatBytes(_received)}',
+          style: const TextStyle(fontSize: 11),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          '下载完成后会自动打开系统安装界面。',
+          style: TextStyle(fontSize: 10.5, height: 1.5),
         ),
       ],
     );
@@ -150,14 +200,28 @@ class _UpdateDialogState extends State<UpdateDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          '发现新版本 v${info.version}',
+          '发现新版本 ${info.version}',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
-          '当前版本 v${AppInfo.version} (${AppInfo.channel})',
+          '当前版本 ${AppInfo.version} · ${AppInfo.channel}',
           style: const TextStyle(fontSize: 11),
         ),
+        if (_installMessage != null) ...<Widget>[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _installMessage!,
+              style: const TextStyle(fontSize: 11, height: 1.5),
+            ),
+          ),
+        ],
         if (info.notes.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 10),
           ConstrainedBox(
@@ -171,12 +235,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
           ),
         ],
         if (_mirrors.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           const Text(
-            '下载镜像（已自动测速）',
+            '下载线路（已按延迟排序）',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           for (int i = 0; i < _mirrors.length; i++)
             RadioListTile<int>(
               value: i,
@@ -192,25 +256,118 @@ class _UpdateDialogState extends State<UpdateDialog> {
               ),
               subtitle: Text(
                 _mirrors[i].available
-                    ? '${_mirrors[i].latencyMs} ms'
+                    ? '延迟 ${_mirrors[i].latencyMs} ms'
                     : '不可用',
                 style: const TextStyle(fontSize: 10),
               ),
             ),
         ],
+        if (info.apkUrl != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            info.apkSize != null
+                ? '安装包 ${_formatBytes(info.apkSize!)}，下载后需要允许安装未知应用。'
+                : '下载后需要允许安装未知应用。',
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.5,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
       ],
     );
   }
 
-  void _download() {
-    final UpdateInfo? info = _info;
-    if (info == null) return;
-    String? url;
-    if (_mirrors.isNotEmpty && _selected >= 0) {
-      url = _mirrors[_selected].available ? _mirrors[_selected].url : null;
+  Future<void> _start() async {
+    if (_downloadedPath != null) {
+      await _install();
+      return;
     }
-    url ??= info.apkUrl;
+    final String? url = _selectedUrl();
+    if (url == null) {
+      setState(() => _installMessage = '没有可用的下载线路，请改用浏览器下载');
+      return;
+    }
+
+    setState(() {
+      _downloading = true;
+      _received = 0;
+      _total = 0;
+      _installMessage = null;
+    });
+
+    try {
+      final String path = await UpdateInstaller.download(
+        url,
+        onProgress: (int received, int total) {
+          if (!mounted) return;
+          setState(() {
+            _received = received;
+            _total = total;
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _downloadedPath = path;
+      });
+      await _install();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _installMessage = '下载失败：$error';
+      });
+    }
+  }
+
+  Future<void> _install() async {
+    final String? path = _downloadedPath;
+    if (path == null) return;
+    final String result = await UpdateInstaller.install(path);
+    if (!mounted) return;
+    setState(() {
+      switch (result) {
+        case 'ok':
+          _installMessage = '已打开系统安装界面，请按提示完成安装。';
+          break;
+        case 'permission':
+          _installMessage =
+              '请先允许 NJIT Pocket 安装应用，返回后点击「继续安装」。';
+          break;
+        case 'missing':
+          _downloadedPath = null;
+          _installMessage = '安装包已被清理，请重新下载。';
+          break;
+        default:
+          _installMessage = '无法调起安装器，请改用「浏览器下载」。';
+      }
+    });
+  }
+
+  String? _selectedUrl() {
+    if (_mirrors.isNotEmpty &&
+        _selected >= 0 &&
+        _selected < _mirrors.length &&
+        _mirrors[_selected].available) {
+      return _mirrors[_selected].url;
+    }
+    return _info?.apkUrl;
+  }
+
+  void _openBrowser() {
+    final String? url = _selectedUrl();
     if (url == null || url.isEmpty) return;
     LauncherService.openExternal(url);
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
   }
 }

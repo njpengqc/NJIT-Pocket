@@ -7,12 +7,14 @@ class UpdateInfo {
     required this.notes,
     required this.pageUrl,
     required this.apkUrl,
+    this.apkSize,
   });
 
   final String version;
   final String notes;
   final String pageUrl;
   final String? apkUrl;
+  final int? apkSize;
 }
 
 class MirrorResult {
@@ -80,6 +82,7 @@ class UpdateService {
 
   UpdateInfo _parseRelease(Map<String, dynamic> decoded) {
     String? apkUrl;
+    int? apkSize;
     final dynamic assets = decoded['assets'];
     if (assets is List) {
       for (final dynamic asset in assets) {
@@ -87,6 +90,7 @@ class UpdateService {
         final String name = (asset['name'] ?? '').toString();
         if (name.toLowerCase().endsWith('.apk')) {
           apkUrl = (asset['browser_download_url'] ?? '').toString();
+          apkSize = (asset['size'] as num?)?.toInt();
           if (apkUrl.isNotEmpty) break;
         }
       }
@@ -99,6 +103,7 @@ class UpdateService {
       notes: (decoded['body'] ?? '').toString(),
       pageUrl: (decoded['html_url'] ?? '').toString(),
       apkUrl: apkUrl,
+      apkSize: apkSize,
     );
   }
 

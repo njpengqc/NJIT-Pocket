@@ -78,7 +78,7 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
           ),
-          const _SectionTitle('账号'),
+          const _SectionTitle('信息门户登录'),
           _Card(
             child: ListTile(
               leading: Icon(
@@ -93,8 +93,8 @@ class SettingsPage extends StatelessWidget {
               ),
               subtitle: Text(
                 auth.isLoggedIn
-                    ? '${auth.username ?? '已保存账号'} · 登录状态保存在本地 Cookie'
-                    : '登录后，教务等系统免二次输入',
+                    ? '${auth.username ?? '已保存账号'} · 登录状态仅保存在本机'
+                    : '登录后可免二次输入进入教务、报修等系统',
                 style: const TextStyle(fontSize: 11.5, height: 1.4),
               ),
               trailing: auth.isLoggedIn
@@ -112,7 +112,7 @@ class SettingsPage extends StatelessWidget {
                     ),
             ),
           ),
-          const _SectionTitle('校园网络'),
+          const _SectionTitle('网络环境'),
           Consumer<NetworkController>(
             builder: (BuildContext context, NetworkController network, _) {
               return _Card(
@@ -157,7 +157,7 @@ class SettingsPage extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            '网络判断方式',
+                            '识别方式',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
@@ -173,15 +173,15 @@ class SettingsPage extends StatelessWidget {
                               segments: const <ButtonSegment<NetworkPreference>>[
                                 ButtonSegment<NetworkPreference>(
                                   value: NetworkPreference.auto,
-                                  label: Text('自动'),
+                                  label: Text('自动识别'),
                                 ),
                                 ButtonSegment<NetworkPreference>(
                                   value: NetworkPreference.intranet,
-                                  label: Text('强制内网'),
+                                  label: Text('校内'),
                                 ),
                                 ButtonSegment<NetworkPreference>(
                                   value: NetworkPreference.extranet,
-                                  label: Text('强制外网'),
+                                  label: Text('校外'),
                                 ),
                               ],
                               selected: <NetworkPreference>{network.preference},
@@ -220,7 +220,7 @@ class SettingsPage extends StatelessWidget {
               );
             },
           ),
-          const _SectionTitle('登录与隐私'),
+          const _SectionTitle('数据与隐私'),
           _Card(
             child: Column(
               children: <Widget>[
@@ -238,8 +238,8 @@ class SettingsPage extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
                   child: Text(
-                    '学号与密码只在登录时使用一次，由 App 填入学校统一身份认证页面，'
-                    '不会保存、不会上传到第三方。登录状态保存在系统 WebView 的本地 Cookie 中，'
+                    '勾选「记住密码」时，账号与密码使用 Android Keystore 加密保存在本机；'
+                    '未勾选则只用于本次登录。所有凭据都不会上传到第三方，'
                     '卸载 App 或清除数据后失效。',
                     style: TextStyle(fontSize: 11.5, height: 1.6),
                   ),
@@ -247,9 +247,9 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
           ),
-          const _SectionTitle('存储'),
+          const _SectionTitle('缓存'),
           const _Card(child: _CacheTile()),
-          const _SectionTitle('更新'),
+          const _SectionTitle('软件更新'),
           _Card(
             child: Column(
               children: <Widget>[
@@ -257,7 +257,7 @@ class SettingsPage extends StatelessWidget {
                   leading: const Icon(Icons.system_update_alt_rounded),
                   title: const Text('检查更新', style: TextStyle(fontSize: 14.5)),
                   subtitle: Text(
-                    'v${AppInfo.version} (${AppInfo.channel})',
+                    '当前 ${AppInfo.version} · ${AppInfo.channel}',
                     style: const TextStyle(fontSize: 11.5, height: 1.4),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -266,9 +266,9 @@ class SettingsPage extends StatelessWidget {
                 const Divider(indent: 16, endIndent: 16, height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.science_outlined),
-                  title: const Text('接收预览版更新', style: TextStyle(fontSize: 14.5)),
+                  title: const Text('预览版通道', style: TextStyle(fontSize: 14.5)),
                   subtitle: const Text(
-                    '开启后可检查 1.0.1 等 Pre-release 版本',
+                    '开启后检查预览版；关闭后只检查正式版',
                     style: TextStyle(fontSize: 11.5, height: 1.4),
                   ),
                   value: settings.previewUpdates,
@@ -541,7 +541,7 @@ class _CacheTileState extends State<_CacheTile> {
   Widget build(BuildContext context) {
     return ListTile(
       leading: const Icon(Icons.cleaning_services_outlined),
-      title: const Text('清理缓存', style: TextStyle(fontSize: 14.5)),
+      title: const Text('清除缓存', style: TextStyle(fontSize: 14.5)),
       subtitle: Text(
         _loading ? '缓存大小计算中…' : '当前缓存 ${_formatSize(_bytes)}',
         style: const TextStyle(fontSize: 11.5, height: 1.4),

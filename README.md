@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.1%20Pre--release-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.1%20Preview-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
 </p>
@@ -133,8 +133,9 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 
 ### 更新
 
-- 正式版 / 预览版双通道，可在设置中开启「接收预览版更新」；
+- 正式版 / 预览版双通道，预览版构建默认检查预览通道；
 - 检查 GitHub Releases，并对官方源与国内镜像测速，自动选择最快可用镜像；
+- **应用内下载 APK 并调起系统安装器**，无需跳转浏览器；安装未知应用权限不足时会引导开启；
 - 更新日志内置于 App，可离线查看。
 
 ## 技术栈
