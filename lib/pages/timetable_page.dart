@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/file_service.dart';
+import '../services/jwgl_service.dart';
 import '../services/timetable_service.dart';
 import '../services/wakeup_service.dart';
+import '../state/auth_controller.dart';
+import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
+import 'login_page.dart';
 
 /// 课表：兼容 NexioSchedule 导出的 JSON，本地保存并支持周次切换。
 class TimetablePage extends StatefulWidget {
@@ -137,6 +141,98 @@ class _TimetablePageState extends State<TimetablePage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('导入失败：$error')),
+      );
+    }
+  }
+
+  Future<void> _importFromJwgl() async {
+    final AuthController auth = context.read<AuthController>();
+    if (!auth.isLoggedIn) {
+      final bool? ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+      );
+      if (!mounted || ok != true) return;
+    }
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                '正在从教务系统读取课表，请稍候…',
+                style: TextStyle(fontSize: 12, height: 1.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final List<JwglTimetableCourse> source =
+          await JwglService.instance.fetchTimetable(
+        onCampus: context.read<NetworkController>().onCampus,
+      );
+      const List<int> palette = <int>[
+        0xFF4CAF50,
+        0xFF2196F3,
+        0xFFFF9800,
+        0xFFF44336,
+        0xFFE6B422,
+        0xFFE91E63,
+        0xFF00BCD4,
+        0xFF3F51B5,
+        0xFFAB47BC,
+        0xFF009688,
+        0xFF673AB7,
+      ];
+      final List<Course> courses = <Course>[];
+      int totalWeeks = _data?.totalWeeks ?? 20;
+      for (final JwglTimetableCourse item in source) {
+        for (final int week in item.weeks) {
+          if (week > totalWeeks) totalWeeks = week;
+        }
+        courses.add(
+          Course(
+            name: item.name,
+            teacher: item.teacher,
+            classroom: item.classroom,
+            dayOfWeek: item.day.clamp(1, 7).toInt(),
+            startSection: item.startSection.clamp(1, 11).toInt(),
+            endSection: item.endSection.clamp(1, 11).toInt(),
+            weeks: item.weeks,
+            color: palette[item.name.hashCode.abs() % palette.length],
+          ),
+        );
+      }
+      await TimetableService.instance.save(
+        TimetableData(
+          courses: courses,
+          startDate: _data?.startDate,
+          totalWeeks: totalWeeks,
+        ),
+      );
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已从教务导入 ${courses.length} 门课程')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('教务课表导入失败：$error')),
       );
     }
   }
@@ -399,11 +495,17 @@ class _TimetablePageState extends State<TimetablePage> {
             onSelected: (String value) {
               if (value == 'wakeup') {
                 _importWakeUp();
+              } else if (value == 'jwgl') {
+                _importFromJwgl();
               } else {
                 _import();
               }
             },
             itemBuilder: (BuildContext context) => const <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'jwgl',
+                child: Text('从教务系统导入'),
+              ),
               PopupMenuItem<String>(
                 value: 'json',
                 child: Text('导入 NexioSchedule JSON'),

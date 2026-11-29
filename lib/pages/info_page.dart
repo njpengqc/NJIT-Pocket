@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/xxt_item.dart';
+import '../services/jwgl_service.dart';
 import '../services/weather_service.dart';
+import '../state/auth_controller.dart';
 import '../state/chaoxing_controller.dart';
+import '../state/jwgl_controller.dart';
+import '../state/network_controller.dart';
 import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
+import 'login_page.dart';
 import 'notice_page.dart';
 
 /// 信息页：天气与学习通动态，不再重复「入口」里的服务卡片。
@@ -18,6 +23,7 @@ class InfoPage extends StatelessWidget {
     final WeatherController weather = context.watch<WeatherController>();
     final WeatherData? data = weather.data;
     final ChaoxingController xxt = context.watch<ChaoxingController>();
+    final JwglController jwgl = context.watch<JwglController>();
 
     return Scaffold(
       appBar: AppBar(
@@ -97,6 +103,58 @@ class InfoPage extends StatelessWidget {
                   ),
                 ),
             const SizedBox(height: 16),
+            Row(
+              children: <Widget>[
+                Text(
+                  '考试安排',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: jwgl.loadingExams
+                      ? null
+                      : () => _loadExams(context, jwgl),
+                  icon: jwgl.loadingExams
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 15),
+                  label: const Text('刷新', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ),
+            if (jwgl.examError != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  jwgl.examError!,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            if (jwgl.exams.isEmpty)
+              _EmptyInfoCard(
+                icon: Icons.event_available_rounded,
+                text: jwgl.loadingExams
+                    ? '正在从教务获取考试安排…'
+                    : '暂无考试信息，点击从教务获取。',
+                actionLabel: '获取',
+                onTap: () => _loadExams(context, jwgl),
+              )
+            else
+              for (final ExamInfo exam in jwgl.exams.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _ExamCard(exam: exam),
+                ),
+            const SizedBox(height: 16),
             Text(
               '更多信息聚合将在后续版本加入。',
               textAlign: TextAlign.center,
@@ -107,6 +165,85 @@ class InfoPage extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+Future<void> _loadExams(
+  BuildContext context,
+  JwglController jwgl,
+) async {
+  final AuthController auth = context.read<AuthController>();
+  if (!auth.isLoggedIn) {
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+    );
+    if (!context.mounted || ok != true) return;
+  }
+  await jwgl.loadExams(
+    onCampus: context.read<NetworkController>().onCampus,
+    force: true,
+  );
+}
+
+class _ExamCard extends StatelessWidget {
+  const _ExamCard({required this.exam});
+
+  final ExamInfo exam;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppTheme.cardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: 4,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFDC2626),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  exam.course,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  <String>[
+                    if (exam.timeText.isNotEmpty) exam.timeText,
+                    if (exam.location.isNotEmpty) exam.location,
+                    if (exam.seat.isNotEmpty) '座号 ${exam.seat}',
+                  ].join(' · '),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 10.5,
+                    height: 1.45,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

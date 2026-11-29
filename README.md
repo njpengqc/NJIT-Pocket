@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.2%20Preview-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.3%20Preview-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
 </p>
@@ -43,8 +43,8 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 | 学习通 | 作业 / 考试 / 通知合并，临期标红，已交 / 已结束过滤 |
 | 天气 | 定位或江宁校区默认位置，实时温度与气象预警 |
 | VPN | 账号准备、服务器 / 端口复制、EnAPP 启动、连接检测 |
-| 信息 | 天气详情与学习通动态 |
-| 我的 | 学生信息（待接教务）、设置、更新日志、反馈 |
+| 信息 | 天气详情、学习通动态、教务考试安排 |
+| 我的 | 教务学籍信息、账号、设置入口与反馈 |
 | 更新 | 预览版 / 正式版、GitHub 镜像测速与自动选择 |
 
 ## 页面结构
@@ -109,6 +109,7 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 也支持直接粘贴 **WakeUp 分享口令**，由内置解析器自动抓取并转换为课表。
 课表默认整屏显示，周末无课时自动隐藏；左右大幅滑动切换周次。
 支持手动添加 / 编辑 / 删除课程，以及本周停课与仅本周调整。
+支持从教务系统直接导入个人课表。
 支持系统文件选择器导入、剪贴板粘贴、周次切换、课程详情、清空。
 固定节次时间为：
 

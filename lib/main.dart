@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'state/auth_controller.dart';
 import 'state/chaoxing_controller.dart';
+import 'state/jwgl_controller.dart';
 import 'state/network_controller.dart';
 import 'state/settings_controller.dart';
 import 'state/weather_controller.dart';
@@ -25,6 +26,8 @@ Future<void> main() async {
   await chaoxing.load();
 
   final WeatherController weather = WeatherController();
+  final JwglController jwgl = JwglController();
+  await jwgl.load();
 
   runApp(
     MultiProvider(
@@ -34,6 +37,7 @@ Future<void> main() async {
         ChangeNotifierProvider<AuthController>.value(value: auth),
         ChangeNotifierProvider<ChaoxingController>.value(value: chaoxing),
         ChangeNotifierProvider<WeatherController>.value(value: weather),
+        ChangeNotifierProvider<JwglController>.value(value: jwgl),
       ],
       child: const NjitPocketApp(),
     ),

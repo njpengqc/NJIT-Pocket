@@ -2,18 +2,41 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/auth_controller.dart';
+import '../state/jwgl_controller.dart';
+import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
 import 'settings_page.dart';
 
 /// 我的：学生个人信息；设置移到右上角入口。
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final AuthController auth = context.read<AuthController>();
+      if (auth.isLoggedIn) {
+        context.read<JwglController>().loadProfile(
+              onCampus: context.read<NetworkController>().onCampus,
+            );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AuthController auth = context.watch<AuthController>();
+    final JwglController jwgl = context.watch<JwglController>();
+    final profile = jwgl.profile;
 
     return Scaffold(
       appBar: AppBar(
@@ -174,13 +197,15 @@ class ProfilePage extends StatelessWidget {
             ),
             child: Column(
               children: <Widget>[
-                _InfoRow(label: '姓名', value: '待同步'),
-                _InfoRow(label: '学院', value: '待同步'),
-                _InfoRow(label: '专业', value: '待同步'),
-                _InfoRow(label: '班级', value: '待同步'),
+                _InfoRow(label: '姓名', value: profile?.name ?? '待同步'),
+                _InfoRow(label: '学院', value: profile?.college ?? '待同步'),
+                _InfoRow(label: '专业', value: profile?.major ?? '待同步'),
+                _InfoRow(label: '班级', value: profile?.className ?? '待同步'),
                 _InfoRow(
                   label: '学号',
-                  value: auth.username ?? '未登录',
+                  value: profile?.studentId?.isNotEmpty == true
+                      ? profile!.studentId
+                      : (auth.username ?? '未登录'),
                   last: true,
                 ),
               ],
@@ -188,25 +213,29 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (BuildContext dialogContext) => AlertDialog(
-                title: const Text('从教务获取'),
-                content: const Text(
-                  '学籍信息将在后续版本从教务系统自动同步；当前可先在「入口 → 教务系统」中查看。',
-                  style: TextStyle(height: 1.6),
+            onPressed: jwgl.loadingProfile ? null : _syncProfile,
+            icon: jwgl.loadingProfile
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded, size: 18),
+            label: Text(
+              jwgl.loadingProfile ? '正在从教务获取…' : '从教务同步学籍信息',
+            ),
+          ),
+          if (jwgl.profileError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                jwgl.profileError!,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: theme.colorScheme.error,
                 ),
-                actions: <Widget>[
-                  FilledButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Text('知道了'),
-                  ),
-                ],
               ),
             ),
-            icon: const Icon(Icons.sync_rounded, size: 18),
-            label: const Text('从教务同步学籍信息'),
-          ),
           const SizedBox(height: 22),
           _LinkTile(
             icon: Icons.settings_rounded,
@@ -232,6 +261,19 @@ class ProfilePage extends StatelessWidget {
         ],
       ),
     );
+  }
+  Future<void> _syncProfile() async {
+    final AuthController auth = context.read<AuthController>();
+    if (!auth.isLoggedIn) {
+      final bool? ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+      );
+      if (!mounted || ok != true) return;
+    }
+    await context.read<JwglController>().loadProfile(
+          onCampus: context.read<NetworkController>().onCampus,
+          force: true,
+        );
   }
 }
 
