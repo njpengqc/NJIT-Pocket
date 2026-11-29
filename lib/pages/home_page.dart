@@ -87,7 +87,25 @@ class _HomePageState extends State<HomePage> {
     final bool onCampus = network.onCampus;
 
     if (onCampus) {
-      navigator.push(_route(WebPage(site: site)));
+      if (!auth.isIntranetLoggedIn) {
+        final bool? loggedIn = await navigator.push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => const LoginPage(intranet: true, autoSubmit: true),
+          ),
+        );
+        if (!mounted || loggedIn != true) return;
+      }
+      navigator.push(
+        _route(
+          WebPage(
+            site: site,
+            overrideUrl: PortalService.appShowUrlFor(
+              true,
+              PortalService.jwglAppId,
+            ),
+          ),
+        ),
+      );
       return;
     }
 

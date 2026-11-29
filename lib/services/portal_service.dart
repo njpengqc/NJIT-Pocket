@@ -62,6 +62,9 @@ class PortalService {
 
   static String appShowUrl(String appId) => '$portalUrl/appShow?appId=$appId';
 
+  static String appShowUrlFor(bool intranet, String appId) =>
+      '${portalUrlFor(intranet)}/appShow?appId=$appId';
+
   static String portalUrlFor(bool intranet) =>
       intranet ? intranetPortalUrl : portalUrl;
 
