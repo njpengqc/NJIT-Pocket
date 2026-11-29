@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -39,21 +40,17 @@ enum NetworkPreference {
 
 /// 判断当前是否处于校园网。
 ///
-/// 关键点：**不能再以"能否访问 ehall"作为内网依据**——信息门户在校外也能打开，
-/// 会把 4G/5G 和其他 WiFi 全部误判成内网。
-/// 现在的判断顺序：
+/// 不再依赖 DNS：学校 DNS 在校内可能返回公网地址，在校外也可能返回缓存，
+/// 这正是之前「校内被识别成校外」的原因。
+/// 现在的顺序：
 /// 1. 手动覆盖（设置页可选）；
-/// 2. 连接的 WiFi 是否为学校 SSID（NJIT / NJIT-WiFi）——最直接、最可靠；
-/// 3. 校园内网域名是否解析到私有地址（10/8、172.16/12、192.168/16 等）；
-/// 4. 外网门户是否可达；
+/// 2. WiFi 名称是 NJIT / NJIT-WiFi；
+/// 3. 教务内网地址真实可达（能拿到教务登录页 / 跳转统一身份认证）；
+/// 4. 校外门户是否可达；
 /// 5. 都不可用则视为断网。
 class NetworkController extends ChangeNotifier {
   static const String _prefKey = 'network_preference';
 
-  static const List<String> _intranetHosts = <String>[
-    'ehall.njit.edu.cn',
-    'jwjxnew.njit.edu.cn',
-  ];
   static const String _extranetProbe = 'https://ehallsdp.njit.edu.cn';
   static const String _jwglProbe =
       'http://jwjxnew.njit.edu.cn/jwglxt/xtgl/login_slogin.html';
@@ -132,36 +129,29 @@ class NetworkController extends ChangeNotifier {
         break;
     }
 
-    // 校园 WiFi 本身就是最可靠的判断：即使 DNS 返回公网地址，
-    // 连接 NJIT / NJIT-WiFi 也一定可以直接访问校内系统。
+    // 校园 WiFi 是最直接的判断：即便还没完成 Portal 认证，
+    // 也应该按校内环境处理，后续页面会自行跳转认证。
     _wifiSsid = await CookieService.wifiSsid();
     if (_isCampusWifi(_wifiSsid)) {
       _detail = '已连接校园 WiFi「$_wifiSsid」';
       return CampusNetwork.intranet;
     }
 
-    for (final String host in _intranetHosts) {
-      final InternetAddress? address = await _resolvePrivate(host);
-      if (address != null) {
-        _detail = '$host 解析到内网地址 ${address.address}';
-        return CampusNetwork.intranet;
-      }
-    }
-
-    // 通过 VPN 或校园网直连时，教务内网地址一定可达。
-    // 这个判断不依赖 DNS，也能覆盖校园网把域名解析成公网地址的情况。
-    _vpnActive = await CookieService.isVpnActive();
-    if (await _reachable(_jwglProbe)) {
+    // 真实访问教务登录页，不依赖 DNS 解析结果。
+    // 校外直连会超时；校园网 / VPN 会返回教务页或 302 到统一身份认证。
+    if (await _probeJwgl()) {
+      _vpnActive = await CookieService.isVpnActive();
       _detail = _vpnActive
-          ? '检测到 VPN，且教务内网地址可达'
+          ? 'VPN 已连接，教务内网地址可达'
           : '教务内网地址可达，判定为校园网';
       return CampusNetwork.intranet;
     }
 
+    _vpnActive = await CookieService.isVpnActive();
     if (await _reachable(_extranetProbe)) {
       _detail = _vpnActive
-          ? 'VPN 已连接，但未检测到校园内网，使用外网门户'
-          : '未检测到校园内网，使用外网门户 ehallsdp.njit.edu.cn';
+          ? 'VPN 已连接，但校园内网不可达，使用校外门户'
+          : '校外网络，使用 WebVPN 访问教务';
       return CampusNetwork.extranet;
     }
 
@@ -182,36 +172,48 @@ class NetworkController extends ChangeNotifier {
         normalized.startsWith('njit-wifi-');
   }
 
-  /// 只有解析到私有地址才算内网；公网可访问的信息门户不再作为依据。
-  Future<InternetAddress?> _resolvePrivate(String host) async {
+  /// 教务登录页是否真的返回了学校内容。
+  /// 只看 HTTP 状态码不够：酒店 / 机场 WiFi 的认证页也会返回 200。
+  Future<bool> _probeJwgl() async {
+    final HttpClient client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..idleTimeout = const Duration(seconds: 2);
     try {
-      final List<InternetAddress> addresses = await InternetAddress.lookup(
-        host,
-        type: InternetAddressType.any,
-      ).timeout(const Duration(seconds: 5));
-      for (final InternetAddress address in addresses) {
-        if (_isPrivate(address)) return address;
+      final HttpClientRequest request = await client
+          .getUrl(Uri.parse(_jwglProbe))
+          .timeout(const Duration(seconds: 5));
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.userAgentHeader, 'NJITPocket/1.1');
+      final HttpClientResponse response = await request
+          .close()
+          .timeout(const Duration(seconds: 6));
+      final int status = response.statusCode;
+      if (status < 200 || status >= 400) {
+        await response.drain<void>().timeout(const Duration(seconds: 2));
+        return false;
       }
-    } catch (_) {
-      // DNS 失败说明不在校园网。
-    }
-    return null;
-  }
 
-  bool _isPrivate(InternetAddress address) {
-    final List<int> bytes = address.rawAddress;
-    if (bytes.length == 4) {
-      return bytes[0] == 10 ||
-          (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
-          (bytes[0] == 192 && bytes[1] == 168) ||
-          bytes[0] == 127 ||
-          (bytes[0] == 169 && bytes[1] == 254);
+      final String location =
+          response.headers.value(HttpHeaders.locationHeader) ?? '';
+      if (location.contains('njit.edu.cn') ||
+          location.contains('authserver')) {
+        await response.drain<void>().timeout(const Duration(seconds: 2));
+        return true;
+      }
+
+      final String body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 5));
+      final String text = body.toLowerCase();
+      return text.contains('jwglxt') ||
+          text.contains('统一身份认证') ||
+          text.contains('authserver');
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
     }
-    if (bytes.length == 16) {
-      // fc00::/7 唯一本地地址
-      return (bytes[0] & 0xfe) == 0xfc;
-    }
-    return false;
   }
 
   Future<bool> _reachable(String url) async {
