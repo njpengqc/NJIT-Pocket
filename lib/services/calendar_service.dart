@@ -299,8 +299,20 @@ class CalendarService {
     return loadImagesFromPage(entry.url);
   }
 
-  /// 下载图片字节，用于保存到相册。
-  Future<Uint8List?> downloadImage(String url) async {
+  /// 下载图片字节；默认优先读本地缓存。
+  Future<Uint8List?> downloadImage(
+    String url, {
+    bool useCache = true,
+  }) async {
+    final File file = await _cacheFile(url);
+    if (useCache && await file.exists()) {
+      try {
+        return await file.readAsBytes();
+      } catch (_) {
+        // 缓存损坏，重新下载。
+      }
+    }
+
     final HttpClient client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..idleTimeout = const Duration(seconds: 5);
@@ -322,11 +334,70 @@ class CalendarService {
           in response.timeout(const Duration(seconds: 20))) {
         builder.add(chunk);
       }
-      return builder.takeBytes();
+      final Uint8List bytes = builder.takeBytes();
+      if (bytes.isNotEmpty) {
+        try {
+          await file.writeAsBytes(bytes, flush: true);
+        } catch (_) {
+          // 写缓存失败不影响显示。
+        }
+      }
+      return bytes;
     } catch (_) {
       return null;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// 读取图片（优先缓存），供图片查看器使用。
+  Future<Uint8List?> loadImageBytes(
+    String url, {
+    bool forceRefresh = false,
+  }) {
+    return downloadImage(url, useCache: !forceRefresh);
+  }
+
+  Future<File> _cacheFile(String url) async {
+    final Directory dir = _cacheDir;
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return File('${dir.path}/${_cacheName(url)}');
+  }
+
+  Directory get _cacheDir =>
+      Directory('${Directory.systemTemp.path}/njit_calendar_cache');
+
+  String _cacheName(String url) {
+    int hash = 0x811c9dc5;
+    for (final int code in utf8.encode(url)) {
+      hash ^= code;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return 'img_${hash.toRadixString(16)}.bin';
+  }
+
+  Future<int> cacheSizeBytes() async {
+    try {
+      if (!await _cacheDir.exists()) return 0;
+      int total = 0;
+      await for (final FileSystemEntity entity in _cacheDir.list()) {
+        if (entity is File) total += await entity.length();
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> clearImageCache() async {
+    try {
+      if (await _cacheDir.exists()) {
+        await _cacheDir.delete(recursive: true);
+      }
+    } catch (_) {
+      // ignore
     }
   }
 

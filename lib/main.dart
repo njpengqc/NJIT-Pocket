@@ -6,6 +6,7 @@ import 'state/auth_controller.dart';
 import 'state/chaoxing_controller.dart';
 import 'state/network_controller.dart';
 import 'state/settings_controller.dart';
+import 'state/weather_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,8 @@ Future<void> main() async {
   final ChaoxingController chaoxing = ChaoxingController();
   await chaoxing.load();
 
+  final WeatherController weather = WeatherController();
+
   runApp(
     MultiProvider(
       providers: [
@@ -30,6 +33,7 @@ Future<void> main() async {
         ChangeNotifierProvider<NetworkController>.value(value: network),
         ChangeNotifierProvider<AuthController>.value(value: auth),
         ChangeNotifierProvider<ChaoxingController>.value(value: chaoxing),
+        ChangeNotifierProvider<WeatherController>.value(value: weather),
       ],
       child: const NjitPocketApp(),
     ),

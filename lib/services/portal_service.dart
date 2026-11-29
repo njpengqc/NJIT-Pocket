@@ -62,6 +62,9 @@ class PortalService {
 
   static String appShowUrl(String appId) => '$portalUrl/appShow?appId=$appId';
 
+  static String portalUrlFor(bool intranet) =>
+      intranet ? intranetPortalUrl : portalUrl;
+
   static const String stateJs = r"""
 (function () {
   function visible(el) {
@@ -264,9 +267,9 @@ class PortalService {
 })()
 """;
 
-  Future<PortalPageState?> probe() async {
+  Future<PortalPageState?> probe({bool intranet = false}) async {
     return runHeadlessPage<PortalPageState>(
-      url: portalUrl,
+      url: portalUrlFor(intranet),
       timeout: const Duration(seconds: 30),
       action: (InAppWebViewController controller) async {
         await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -275,8 +278,8 @@ class PortalService {
     );
   }
 
-  Future<bool> isLoggedIn() async {
-    final PortalPageState? state = await probe();
+  Future<bool> isLoggedIn({bool intranet = false}) async {
+    final PortalPageState? state = await probe(intranet: intranet);
     if (state == null) return false;
     return !state.isLoginPage;
   }

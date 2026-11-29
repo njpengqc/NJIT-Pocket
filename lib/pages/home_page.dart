@@ -6,9 +6,11 @@ import '../core/app_info.dart';
 import '../data/sites.dart';
 import '../models/site.dart';
 import '../services/portal_service.dart';
+import '../services/weather_service.dart';
 import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
+import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/site_card.dart';
 import 'calendar_page.dart';
@@ -63,6 +65,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    if (site.id == 'repair') {
+      await _openRepair(site);
+      return;
+    }
+
     Navigator.of(context).push(
       _route(
         site.requiresWeChat
@@ -84,9 +91,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    if (!auth.isLoggedIn) {
+    if (!auth.isExternalLoggedIn) {
       final bool? loggedIn = await navigator.push<bool>(
-        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+        MaterialPageRoute<bool>(
+          builder: (_) => const LoginPage(intranet: false, autoSubmit: true),
+        ),
       );
       if (!mounted || loggedIn != true) return;
     }
@@ -178,9 +187,29 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// 智慧报修只依赖校内信息门户：未登录校内门户时先自动登录，再打开报修。
+  Future<void> _openRepair(Site site) async {
+    final NavigatorState navigator = Navigator.of(context);
+    final AuthController auth = context.read<AuthController>();
+
+    if (!auth.isIntranetLoggedIn) {
+      final bool? ok = await navigator.push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => const LoginPage(intranet: true, autoSubmit: true),
+        ),
+      );
+      if (!mounted || ok != true) return;
+    }
+
+    navigator.push(_route(WebPage(site: site)));
+  }
+
   Future<void> _openLogin() async {
+    final bool intranet = context.read<NetworkController>().onCampus;
     final bool? ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+      MaterialPageRoute<bool>(
+        builder: (_) => LoginPage(intranet: intranet),
+      ),
     );
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -226,6 +255,10 @@ class _HomePageState extends State<HomePage> {
       sections.addAll(<Widget>[
         const SizedBox(height: 18),
         _AccountCard(onLogin: _openLogin),
+        const SizedBox(height: 10),
+        _WeatherCard(
+          onRefresh: () => context.read<WeatherController>().load(force: true),
+        ),
       ]);
     }
 
@@ -697,6 +730,141 @@ class _RecentCard extends StatelessWidget {
                 size: 13,
                 color: theme.colorScheme.onSurfaceVariant.withOpacity(0.6),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WeatherCard extends StatelessWidget {
+  const _WeatherCard({required this.onRefresh});
+
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final WeatherController weather = context.watch<WeatherController>();
+    final WeatherData? data = weather.data;
+
+    return Material(
+      color: AppTheme.cardColor(context),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onRefresh,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.borderColor(context)),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.wb_cloudy_rounded,
+                  size: 19,
+                  color: Color(0xFF0EA5E9),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (data == null)
+                      Text(
+                        weather.loading
+                            ? '正在获取天气…'
+                            : (weather.error ?? '天气暂时不可用，点击重试'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    else ...<Widget>[
+                      Row(
+                        children: <Widget>[
+                          Text(
+                            '${data.temperature.round()}°',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              height: 1,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            data.description,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              data.city,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 10.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (data.alerts.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 13,
+                              color: Color(0xFFDC2626),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                data.alerts.first,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 10.5,
+                                  color: const Color(0xFFDC2626),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              if (weather.loading)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(
+                  Icons.refresh_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant.withOpacity(0.7),
+                ),
             ],
           ),
         ),

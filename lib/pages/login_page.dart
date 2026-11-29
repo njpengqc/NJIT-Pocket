@@ -12,7 +12,17 @@ import 'web_page.dart';
 /// 原生登录页：输入学号 / 密码（必要时加验证码），由 App 在后台把凭据
 /// 填进学校统一身份认证页面并提交。密码可保存到系统安全存储，下次自动登录。
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({
+    super.key,
+    this.intranet = false,
+    this.autoSubmit = false,
+  });
+
+  /// true 时登录校内信息门户，false 时登录校外门户。
+  final bool intranet;
+
+  /// 已保存账号密码时是否自动提交（用于进入依赖校内门户的服务）。
+  final bool autoSubmit;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -46,6 +56,11 @@ class _LoginPageState extends State<LoginPage> {
         _userController.text = saved.username;
         _passwordController.text = saved.password;
         _remember = true;
+        if (widget.autoSubmit) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_busy) _submit();
+          });
+        }
       } else {
         _userController.text = _auth.username ?? '';
       }
@@ -85,6 +100,7 @@ class _LoginPageState extends State<LoginPage> {
       _passwordController.text,
       captcha: captcha.isEmpty ? null : captcha,
       remember: _remember,
+      intranet: widget.intranet,
     );
     if (!mounted) return;
     setState(() => _busy = false);

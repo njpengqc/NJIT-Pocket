@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_info.dart';
+import '../services/calendar_service.dart';
 import '../services/launcher_service.dart';
 import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
+import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
 
@@ -239,6 +241,32 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
           ),
+          const _SectionTitle('存储'),
+          _Card(
+            child: ListTile(
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('清理缓存', style: TextStyle(fontSize: 14.5)),
+              subtitle: const Text(
+                '校历图片缓存与天气数据',
+                style: TextStyle(fontSize: 11.5, height: 1.4),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              onTap: () => _clearCache(context),
+            ),
+          ),
+          const _SectionTitle('更新'),
+          _Card(
+            child: ListTile(
+              leading: const Icon(Icons.system_update_alt_rounded),
+              title: const Text('检查更新', style: TextStyle(fontSize: 14.5)),
+              subtitle: Text(
+                'v${AppInfo.version} (${AppInfo.channel})',
+                style: const TextStyle(fontSize: 11.5, height: 1.4),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              onTap: () => _checkUpdate(context),
+            ),
+          ),
           const _SectionTitle('关于'),
           _Card(
             child: Column(
@@ -300,14 +328,75 @@ class SettingsPage extends StatelessWidget {
   }
 
   Future<void> _openLogin(BuildContext context) async {
+    final bool intranet = context.read<NetworkController>().onCampus;
     final bool? ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+      MaterialPageRoute<bool>(
+        builder: (_) => LoginPage(intranet: intranet),
+      ),
     );
     if (ok == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('信息门户已登录')),
       );
     }
+  }
+
+  Future<void> _clearCache(BuildContext context) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('清理缓存？'),
+        content: const Text('将删除已缓存的校历图片与天气数据，不会影响登录状态。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    await CalendarService.instance.clearImageCache();
+    if (!context.mounted) return;
+    await context.read<WeatherController>().clearCache();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('缓存已清理')),
+    );
+  }
+
+  void _checkUpdate(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('检查更新'),
+        content: Text(
+          '当前版本：v${AppInfo.version} (${AppInfo.channel})\n\n'
+          '自动更新功能将在后续版本开放，可前往 GitHub Releases 查看最新构建。',
+          style: const TextStyle(height: 1.6),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('知道了'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              LauncherService.openExternal(
+                'https://github.com/njpengqc/NJIT-Pocket/releases',
+              );
+            },
+            child: const Text('打开 Releases'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _confirmClear(BuildContext context) async {

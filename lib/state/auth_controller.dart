@@ -22,6 +22,8 @@ class AuthController extends ChangeNotifier {
   Uint8List? _captcha;
   bool _busy = false;
   PortalLoginSession? _session;
+  bool _intranetLoggedIn = false;
+  bool _externalLoggedIn = false;
   bool _disposed = false;
 
   AuthStatus get status => _status;
@@ -33,6 +35,10 @@ class AuthController extends ChangeNotifier {
   Uint8List? get captchaImage => _captcha;
 
   bool get isLoggedIn => _status == AuthStatus.loggedIn;
+
+  bool get isIntranetLoggedIn => _intranetLoggedIn;
+
+  bool get isExternalLoggedIn => _externalLoggedIn;
 
   bool get isBusy => _busy;
 
@@ -49,13 +55,15 @@ class AuthController extends ChangeNotifier {
   }
 
   /// 启动时调用：Cookie 还有效就恢复登录，否则用已保存的密码自动登录一次。
-  Future<void> ensureSession() async {
+  Future<void> ensureSession({bool intranet = false}) async {
     if (_status == AuthStatus.loggedIn) return;
 
     _status = AuthStatus.working;
     _notify();
 
-    final bool alive = await PortalService.instance.isLoggedIn();
+    final bool alive = await PortalService.instance.isLoggedIn(
+      intranet: intranet,
+    );
     if (alive) {
       _status = AuthStatus.loggedIn;
       _notify();
@@ -73,6 +81,7 @@ class AuthController extends ChangeNotifier {
       saved.username,
       saved.password,
       remember: true,
+      intranet: intranet,
     );
     if (outcome != PortalLoginOutcome.success) {
       await _session?.dispose();
@@ -107,6 +116,7 @@ class AuthController extends ChangeNotifier {
     String password, {
     String? captcha,
     bool remember = true,
+    bool intranet = false,
   }) async {
     if (_busy) return PortalLoginOutcome.needManual;
 
@@ -120,7 +130,9 @@ class AuthController extends ChangeNotifier {
         final PortalLoginSession session = PortalLoginSession();
         _session = session;
 
-        final bool started = await session.start();
+        final bool started = await session.start(
+          url: PortalService.portalUrlFor(intranet),
+        );
         if (!started) {
           await session.dispose();
           _session = null;
@@ -131,7 +143,7 @@ class AuthController extends ChangeNotifier {
 
         final PortalPageState? state = await session.readState();
         if (state != null && !state.isLoginPage) {
-          await _completeSuccess(username, password, remember);
+          await _completeSuccess(username, password, remember, intranet);
           return PortalLoginOutcome.success;
         }
 
@@ -157,7 +169,7 @@ class AuthController extends ChangeNotifier {
 
       switch (outcome) {
         case PortalLoginOutcome.success:
-          await _completeSuccess(username, password, remember);
+          await _completeSuccess(username, password, remember, intranet);
           break;
         case PortalLoginOutcome.needCaptcha:
           final Uint8List? refreshed = await _session!.captchaBytes();
@@ -202,6 +214,7 @@ class AuthController extends ChangeNotifier {
   /// 用户在应用内网页里手动完成登录后调用。
   void markLoggedIn({String? username}) {
     _status = AuthStatus.loggedIn;
+    _externalLoggedIn = true;
     _message = null;
     if (username != null && username.isNotEmpty) {
       _username = username;
@@ -225,6 +238,8 @@ class AuthController extends ChangeNotifier {
     await CookieService.clearLoginData();
     await CredentialStore.clear();
     _status = AuthStatus.loggedOut;
+    _intranetLoggedIn = false;
+    _externalLoggedIn = false;
     _username = null;
     _message = '已退出登录';
     _notify();
@@ -234,12 +249,15 @@ class AuthController extends ChangeNotifier {
     String username,
     String password,
     bool remember,
+    bool intranet,
   ) async {
     await CookieService.flush();
     await _session?.dispose();
     _session = null;
     _captcha = null;
     _status = AuthStatus.loggedIn;
+    _intranetLoggedIn = intranet;
+    _externalLoggedIn = !intranet;
     _username = username;
     _message = null;
     if (remember) await CredentialStore.save(username, password);

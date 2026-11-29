@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
@@ -426,8 +428,14 @@ class _ZoomableImage extends StatefulWidget {
 class _ZoomableImageState extends State<_ZoomableImage> {
   final TransformationController _controller = TransformationController();
   TapDownDetails? _doubleTapDetails;
-  bool _failed = false;
+  late Future<Uint8List?> _future;
   int _attempt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = CalendarService.instance.loadImageBytes(widget.url);
+  }
 
   @override
   void dispose() {
@@ -450,6 +458,16 @@ class _ZoomableImageState extends State<_ZoomableImage> {
       ..scale(scale);
   }
 
+  void _retry() {
+    setState(() {
+      _attempt++;
+      _future = CalendarService.instance.loadImageBytes(
+        widget.url,
+        forceRefresh: true,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -463,8 +481,25 @@ class _ZoomableImageState extends State<_ZoomableImage> {
         minScale: 1,
         maxScale: 5,
         child: SizedBox.expand(
-          child: _failed
-              ? Center(
+          child: FutureBuilder<Uint8List?>(
+            key: ValueKey<int>(_attempt),
+            future: _future,
+            builder: (
+              BuildContext context,
+              AsyncSnapshot<Uint8List?> snapshot,
+            ) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(
+                  child: SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
+                  ),
+                );
+              }
+              final Uint8List? bytes = snapshot.data;
+              if (bytes == null || bytes.isEmpty) {
+                return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -482,50 +517,20 @@ class _ZoomableImageState extends State<_ZoomableImage> {
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton(
-                        onPressed: () => setState(() {
-                          _failed = false;
-                          _attempt++;
-                        }),
+                        onPressed: _retry,
                         child: const Text('重试'),
                       ),
                     ],
                   ),
-                )
-              : Image.network(
-                  widget.url,
-                  key: ValueKey<String>('${widget.url}#$_attempt'),
-                  fit: BoxFit.contain,
-                  loadingBuilder: (
-                    BuildContext context,
-                    Widget child,
-                    ImageChunkEvent? progress,
-                  ) {
-                    if (progress == null) return child;
-                    final int? total = progress.expectedTotalBytes;
-                    return Center(
-                      child: SizedBox(
-                        width: 26,
-                        height: 26,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          value: total == null
-                              ? null
-                              : progress.cumulativeBytesLoaded / total,
-                        ),
-                      ),
-                    );
-                  },
-                  errorBuilder: (
-                    BuildContext context,
-                    Object error,
-                    StackTrace? stackTrace,
-                  ) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && !_failed) setState(() => _failed = true);
-                    });
-                    return const SizedBox.shrink();
-                  },
-                ),
+                );
+              }
+              return Image.memory(
+                bytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              );
+            },
+          ),
         ),
       ),
     );
