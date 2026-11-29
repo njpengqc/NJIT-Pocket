@@ -56,8 +56,23 @@ class WakeUpService {
 
     await runHeadlessPage<void>(
       url: 'https://api.wakeup.fun/',
-      timeout: const Duration(seconds: 55),
+      timeout: const Duration(seconds: 70),
       action: (InAppWebViewController controller) async {
+        // api.wakeup.fun 根路径会 302，先切到同源空白页，避免 CORS / 重定向导致
+        // 适配脚本里的 fetch 失效。
+        try {
+          await controller.loadDataWithBaseURL(
+            baseUrl: 'https://api.wakeup.fun/',
+            data: '<!DOCTYPE html><html><head><meta charset="utf-8">'
+                '</head><body></body></html>',
+            mimeType: 'text/html',
+            encoding: 'utf-8',
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        } catch (_) {
+          // 即便切换失败，仍尝试在当前页执行。
+        }
+
         controller.addJavaScriptHandler(
           handlerName: 'wakeupBridge',
           callback: (List<dynamic> args) {
@@ -81,10 +96,10 @@ class WakeUpService {
             return true;
           },
         );
+        await Future<void>.delayed(const Duration(milliseconds: 150));
 
-        await controller.evaluateJavascript(
-          source: _bridgeScript(key),
-        );
+        // 传整段分享文本，让适配脚本自己提取口令，避免我们的正则误判。
+        await controller.evaluateJavascript(source: _bridgeScript(shareText));
         await controller.evaluateJavascript(source: script);
 
         await Future.any(<Future<void>>[
@@ -93,7 +108,7 @@ class WakeUpService {
             throw WakeUpException(message);
           }),
         ]).timeout(
-          const Duration(seconds: 45),
+          const Duration(seconds: 50),
           onTimeout: () => throw WakeUpException('WakeUp 响应超时，请稍后重试'),
         );
       },
