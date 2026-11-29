@@ -39,6 +39,37 @@ class ChaoxingController extends ChangeNotifier {
 
   List<XxtItem> get items => List<XxtItem>.unmodifiable(_items);
 
+  /// 信息页优先展示：未截止的考试 / 作业按时间排序，其次通知。
+  List<XxtItem> get priorityItems {
+    final DateTime now = DateTime.now();
+    final List<XxtItem> list = _items
+        .where((XxtItem item) =>
+            item.deadline == null || item.deadline!.isAfter(now))
+        .toList();
+    list.sort((XxtItem a, XxtItem b) {
+      final int kindRank = _kindRank(a.kind).compareTo(_kindRank(b.kind));
+      if (kindRank != 0) return kindRank;
+      final DateTime? ad = a.deadline;
+      final DateTime? bd = b.deadline;
+      if (ad != null && bd != null) return ad.compareTo(bd);
+      if (ad != null) return -1;
+      if (bd != null) return 1;
+      return 0;
+    });
+    return list;
+  }
+
+  int _kindRank(XxtKind kind) {
+    switch (kind) {
+      case XxtKind.exam:
+        return 0;
+      case XxtKind.homework:
+        return 1;
+      case XxtKind.notice:
+        return 2;
+    }
+  }
+
   DateTime? get lastRefresh => _lastRefresh;
 
   int get cooldownMinutes => _cooldownMinutes;

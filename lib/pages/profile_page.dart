@@ -87,7 +87,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     children: <Widget>[
                       Text(
                         auth.isLoggedIn
-                            ? (auth.username ?? '信息门户账号')
+                            ? (profile?.name.isNotEmpty == true
+                                ? profile!.name
+                                : (auth.username ?? '信息门户账号'))
                             : '未登录',
                         style: const TextStyle(
                           color: Colors.white,

@@ -121,13 +121,13 @@ class MainActivity : FlutterActivity() {
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL,
             )
             params.setAppPackageName(packageName)
+            params.setSize(file.length())
             val sessionId = installer.createSession(params)
             val session = installer.openSession(sessionId)
             session.openWrite("base.apk", 0, file.length()).use { output ->
                 file.inputStream().use { input ->
                     input.copyTo(output)
                 }
-                session.fsync(output)
             }
             val intent = Intent(this, InstallResultReceiver::class.java)
                 .setAction(ACTION_INSTALL_RESULT)
@@ -141,7 +141,7 @@ class MainActivity : FlutterActivity() {
             session.close()
             "ok"
         } catch (error: Exception) {
-            "failed"
+            "failed:${error.message.orEmpty()}"
         }
     }
 

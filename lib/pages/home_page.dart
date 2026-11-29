@@ -1053,22 +1053,6 @@ class _Footer extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     return Column(
       children: <Widget>[
-        TextButton.icon(
-          onPressed: () => _showWechatHelp(context),
-          icon: Icon(
-            Icons.help_outline_rounded,
-            size: 15,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          label: Text(
-            '为什么有些页面要去微信打开？',
-            style: TextStyle(
-              fontSize: 12,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
         Text(
           '非官方客户端 · 页面来自学校官方系统',
           style: TextStyle(
@@ -1078,29 +1062,13 @@ class _Footer extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          'v${AppInfo.version} (${AppInfo.channel})',
+          '${AppInfo.version} · ${AppInfo.channel}',
           style: TextStyle(
             fontSize: 10,
             color: theme.colorScheme.onSurfaceVariant.withOpacity(0.55),
           ),
         ),
       ],
-    );
-  }
-
-  void _showWechatHelp(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: const Text('微信专属页面'),
-        content: const Text(AppInfo.wechatHint),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
     );
   }
 }

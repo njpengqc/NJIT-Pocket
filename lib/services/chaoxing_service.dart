@@ -305,6 +305,7 @@ class ChaoxingService {
             content: content,
             source: (raw['createrName'] ?? '').toString(),
             publishText: (raw['completeTime'] ?? '').toString(),
+            deadline: _parseNoticeDeadline(content),
             isRead: raw['isread'] == true,
           ),
         );
@@ -655,8 +656,25 @@ class ChaoxingService {
     return best;
   }
 
-  String _courseFromExam(String name) {
-    final RegExpMatch? match = RegExp(r'[《【\[]([^》】\]]+)[》】\]]').firstMatch(name);
+  DateTime? _parseNoticeDeadline(String text) {
+    final RegExpMatch? match = RegExp(
+      r'(?:结束时间|截止时间)\s*[:：]\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s+(\d{1,2}):(\d{2})',
+    ).firstMatch(text);
+    if (match == null) return null;
+    try {
+      return DateTime(
+        int.parse(match.group(1)!),
+        int.parse(match.group(2)!),
+        int.parse(match.group(3)!),
+        int.parse(match.group(4)!),
+        int.parse(match.group(5)!),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _courseFromExam(String name) {    final RegExpMatch? match = RegExp(r'[《【\[]([^》】\]]+)[》】\]]').firstMatch(name);
     return match == null ? '' : match.group(1)!;
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/auth_controller.dart';
+import '../state/network_controller.dart';
 import 'home_page.dart';
 import 'info_page.dart';
 import 'profile_page.dart';
@@ -17,6 +18,8 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  NetworkController? _network;
+  bool _lastOnCampus = false;
 
   late final List<Widget> _pages = <Widget>[
     HomePage(onOpenSettings: () => _select(3)),
@@ -24,6 +27,34 @@ class _MainShellState extends State<MainShell> {
     const InfoPage(),
     const ProfilePage(),
   ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final NetworkController network = context.read<NetworkController>();
+    if (identical(network, _network)) return;
+    _network?.removeListener(_onNetworkChanged);
+    _network = network;
+    _lastOnCampus = network.onCampus;
+    network.addListener(_onNetworkChanged);
+  }
+
+  void _onNetworkChanged() {
+    final NetworkController? network = _network;
+    if (network == null || !mounted) return;
+    if (network.onCampus == _lastOnCampus) return;
+    _lastOnCampus = network.onCampus;
+    final AuthController auth = context.read<AuthController>();
+    if (auth.isLoggedIn) {
+      auth.ensureForNetwork(network.onCampus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _network?.removeListener(_onNetworkChanged);
+    super.dispose();
+  }
 
   void _select(int index) {
     if (_index == index) return;

@@ -58,8 +58,7 @@ class AuthController extends ChangeNotifier {
   }
 
   /// 启动时调用：Cookie 还有效就恢复登录，否则用已保存的密码自动登录一次。
-  Future<void> ensureSession({bool intranet = false}) async {
-    if (_status == AuthStatus.loggedIn) return;
+  Future<void> ensureSession({bool intranet = false}) async {    if (_status == AuthStatus.loggedIn) return;
 
     _status = AuthStatus.working;
     _notify();
@@ -96,6 +95,27 @@ class AuthController extends ChangeNotifier {
           : '自动登录失败，请手动登录';
       _notify();
     }
+  }
+
+  Future<void> ensureForNetwork(bool intranet) async {
+    if (!isLoggedIn || _busy) return;
+    if (intranet ? _intranetLoggedIn : _externalLoggedIn) return;
+
+    final SavedCredential? saved = await CredentialStore.read();
+    if (saved == null) {
+      _status = AuthStatus.loggedOut;
+      _intranetLoggedIn = false;
+      _externalLoggedIn = false;
+      _message = '网络环境已切换，请重新登录信息门户';
+      _notify();
+      return;
+    }
+    await login(
+      saved.username,
+      saved.password,
+      remember: true,
+      intranet: intranet,
+    );
   }
 
   Future<bool> checkSession() async {

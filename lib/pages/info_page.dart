@@ -33,10 +33,19 @@ class InfoPage extends StatelessWidget {
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: '刷新天气',
-            onPressed: weather.loading
-                ? null
-                : () => context.read<WeatherController>().load(force: true),
+            tooltip: '刷新全部信息',
+            onPressed: () {
+              context.read<WeatherController>().load(force: true);
+              if (xxt.isLoggedIn) {
+                xxt.refresh();
+              }
+              if (context.read<AuthController>().isLoggedIn) {
+                jwgl.loadExams(
+                  onCampus: context.read<NetworkController>().onCampus,
+                  force: true,
+                );
+              }
+            },
             icon: const Icon(Icons.refresh_rounded, size: 21),
           ),
         ],
@@ -80,7 +89,7 @@ class InfoPage extends StatelessWidget {
                   MaterialPageRoute<void>(builder: (_) => const NoticePage()),
                 ),
               )
-            else if (xxt.items.isEmpty)
+            else if (xxt.priorityItems.isEmpty)
               _EmptyInfoCard(
                 icon: Icons.inbox_rounded,
                 text: '暂无缓存动态，打开学习通手动刷新。',
@@ -90,7 +99,7 @@ class InfoPage extends StatelessWidget {
                 ),
               )
             else
-              for (final XxtItem item in xxt.items.take(3))
+              for (final XxtItem item in xxt.priorityItems.take(3))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _InfoItem(

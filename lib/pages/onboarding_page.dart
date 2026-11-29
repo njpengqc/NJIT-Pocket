@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/credential_store.dart';
 import '../services/location_service.dart';
+import '../services/portal_service.dart';
 import '../state/auth_controller.dart';
 import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
 
-/// 首次启动的初始化卡片：定位权限、信息门户登录、完成设置。
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key, required this.onFinished});
 
@@ -19,38 +20,48 @@ class OnboardingPage extends StatefulWidget {
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
+  final PageController _controller = PageController();
+  final TextEditingController _user = TextEditingController();
+  final TextEditingController _password = TextEditingController();
+  int _page = 0;
+  bool _obscure = true;
+  bool _remember = true;
+  bool _busy = false;
   bool _locationRequested = false;
   bool _locationGranted = false;
-  bool _requestingLocation = false;
+  String? _loginMessage;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _requestLocation();
-    });
+    _loadSaved();
   }
 
-  Future<void> _requestLocation() async {
-    if (_requestingLocation) return;
-    setState(() => _requestingLocation = true);
-    final bool granted = await LocationService.requestPermission();
-    if (!mounted) return;
+  Future<void> _loadSaved() async {
+    final SavedCredential? saved = await CredentialStore.read();
+    if (!mounted || saved == null) return;
     setState(() {
-      _requestingLocation = false;
-      _locationRequested = true;
-      _locationGranted = granted;
+      _user.text = saved.username;
+      _password.text = saved.password;
+      _remember = true;
     });
   }
 
-  Future<void> _openLogin() async {
-    final bool intranet = context.read<NetworkController>().onCampus;
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => LoginPage(intranet: intranet),
-      ),
+  @override
+  void dispose() {
+    _controller.dispose();
+    _user.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int page) {
+    if (page < 0 || page > 3) return;
+    _controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
     );
-    if (mounted) setState(() {});
   }
 
   Future<void> _finish() async {
@@ -61,269 +72,384 @@ class _OnboardingPageState extends State<OnboardingPage> {
     widget.onFinished();
   }
 
+  Future<void> _login() async {
+    if (_busy) return;
+    final String username = _user.text.trim();
+    final String password = _password.text;
+    if (username.isEmpty || password.isEmpty) {
+      setState(() => _loginMessage = '请输入信息门户账号和密码');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _loginMessage = null;
+    });
+    final AuthController auth = context.read<AuthController>();
+    final bool intranet = context.read<NetworkController>().onCampus;
+    final PortalLoginOutcome outcome = await auth.login(
+      username,
+      password,
+      remember: _remember,
+      intranet: intranet,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+
+    if (outcome == PortalLoginOutcome.success) {
+      _goTo(2);
+      return;
+    }
+
+    if (outcome == PortalLoginOutcome.needCaptcha ||
+        outcome == PortalLoginOutcome.needManual) {
+      await CredentialStore.save(username, password);
+      if (!mounted) return;
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => LoginPage(intranet: intranet),
+        ),
+      );
+      if (!mounted) return;
+      if (auth.isLoggedIn) {
+        _goTo(2);
+      } else {
+        setState(() => _loginMessage = auth.message ?? '登录未完成，请重试');
+      }
+      return;
+    }
+
+    setState(() {
+      _loginMessage = auth.message ?? '登录失败，请检查账号密码';
+    });
+  }
+
+  Future<void> _requestLocation() async {
+    final bool granted = await LocationService.requestPermission();
+    if (!mounted) return;
+    setState(() {
+      _locationRequested = true;
+      _locationGranted = granted;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final AuthController auth = context.watch<AuthController>();
-
     return Scaffold(
-      body: CustomScrollView(
-        slivers: <Widget>[
-          SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: AppTheme.headerGradient,
-                borderRadius:
-                    BorderRadius.vertical(bottom: Radius.circular(30)),
-              ),
-              padding: EdgeInsets.fromLTRB(
-                24,
-                MediaQuery.viewPaddingOf(context).top + 36,
-                24,
-                30,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: Column(
+          children: <Widget>[
+            Expanded(
+              child: PageView(
+                controller: _controller,
+                physics: const NeverScrollableScrollPhysics(),
+                onPageChanged: (int index) => setState(() => _page = index),
                 children: <Widget>[
-                  Image.asset(
-                    'assets/branding/mark_white.png',
-                    width: 54,
-                    height: 54,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.school_rounded,
-                      color: Colors.white,
-                      size: 44,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    '欢迎使用 NJIT Pocket',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '先完成两项简单设置，之后打开就能直接使用。',
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.78),
-                      fontSize: 12.5,
-                      height: 1.5,
-                    ),
-                  ),
+                  _welcomePage(),
+                  _loginPage(auth),
+                  _locationPage(),
+                  _finishPage(),
                 ],
               ),
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 32),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate(<Widget>[
-                _SetupCard(
-                  index: 1,
-                  icon: Icons.my_location_rounded,
-                  title: '定位与天气',
-                  description: '用于显示当前位置的实时天气；拒绝后使用江宁校区默认位置。',
-                  trailing: _locationRequested && _locationGranted
-                      ? const _DoneBadge()
-                      : _requestingLocation
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : TextButton(
-                              onPressed: _requestLocation,
-                              child: const Text('授权'),
-                            ),
-                  footer: _locationRequested && !_locationGranted
-                      ? Text(
-                          '未授权，将使用南京工程学院江宁校区坐标',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 10.5,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        )
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                _SetupCard(
-                  index: 2,
-                  icon: Icons.account_circle_rounded,
-                  title: '信息门户登录',
-                  description: '登录一次后，教务、报修等系统共享登录态；也可以稍后再登录。',
-                  trailing: auth.isLoggedIn
-                      ? const _DoneBadge()
-                      : TextButton(
-                          onPressed: _openLogin,
-                          child: const Text('登录'),
-                        ),
-                  footer: auth.isLoggedIn
-                      ? Text(
-                          '已登录：${auth.username ?? '信息门户账号'}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 10.5,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        )
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                _SetupCard(
-                  index: 3,
-                  icon: Icons.check_circle_rounded,
-                  title: '开始使用',
-                  description: '设置会保存在本机，之后可以在「我的」中随时修改。',
-                  trailing: FilledButton(
-                    onPressed: _finish,
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('完成'),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Center(
-                  child: TextButton(
-                    onPressed: _finish,
-                    child: Text(
-                      '跳过，直接进入',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.onSurfaceVariant,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  for (int i = 0; i < 4; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: i == _page ? 20 : 7,
+                      height: 7,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        color: i == _page
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withOpacity(0.25),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                  ),
-                ),
-              ]),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-}
 
-class _SetupCard extends StatelessWidget {
-  const _SetupCard({
-    required this.index,
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.trailing,
-    this.footer,
-  });
-
-  final int index;
-  final IconData icon;
-  final String title;
-  final String description;
-  final Widget trailing;
-  final Widget? footer;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _pageScaffold({
+    required IconData icon,
+    required String title,
+    required String description,
+    required List<Widget> children,
+    String? step,
+  }) {
     final ThemeData theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
-      decoration: BoxDecoration(
-        color: AppTheme.cardColor(context),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.borderColor(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(26, 26, 26, 24),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: Icon(icon, size: 28, color: theme.colorScheme.primary),
+            ),
+            const Spacer(),
+            if (step != null)
+              Text(
+                step,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Text(
+          title,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontSize: 12,
+            height: 1.65,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 22),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _welcomePage() {
+    return _pageScaffold(
+      icon: Icons.school_rounded,
+      title: '欢迎使用 NJIT Pocket',
+      description: '南京工程学院的一站式校园入口。接下来用三步完成初始化，之后打开就能直接使用。',
+      step: '1 / 4',
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.cardColor(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.borderColor(context)),
+          ),
+          child: const Column(
             children: <Widget>[
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$index',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Icon(icon, size: 18, color: theme.colorScheme.primary),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              trailing,
+              _FeatureRow(icon: Icons.login_rounded, text: '登录信息门户，共享教务登录态'),
+              SizedBox(height: 10),
+              _FeatureRow(icon: Icons.my_location_rounded, text: '授权定位，显示当前位置天气'),
+              SizedBox(height: 10),
+              _FeatureRow(icon: Icons.lock_outline_rounded, text: '凭据只保存在本机，不上传第三方'),
             ],
           ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.only(left: 42),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        const SizedBox(height: 22),
+        FilledButton(
+          onPressed: () => _goTo(1),
+          child: const Text('开始设置'),
+        ),
+        TextButton(
+          onPressed: _finish,
+          child: const Text('跳过初始化'),
+        ),
+      ],
+    );
+  }
+
+  Widget _loginPage(AuthController auth) {
+    return _pageScaffold(
+      icon: Icons.account_circle_rounded,
+      title: '登录信息门户',
+      description: '登录一次后，教务、考试、课表与学籍信息都会使用同一登录态。也可以稍后登录。',
+      step: '2 / 4',
+      children: <Widget>[
+        if (auth.isLoggedIn)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF16A34A).withOpacity(0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
               children: <Widget>[
-                Text(
-                  description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 11.5,
-                    height: 1.55,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                if (footer != null) ...<Widget>[
-                  const SizedBox(height: 5),
-                  footer!,
-                ],
+                Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFF16A34A)),
+                SizedBox(width: 8),
+                Text('信息门户已登录', style: TextStyle(fontSize: 12)),
               ],
             ),
+          )
+        else ...<Widget>[
+          TextField(
+            controller: _user,
+            keyboardType: TextInputType.text,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              labelText: '学号 / 账号',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _password,
+            obscureText: _obscure,
+            decoration: InputDecoration(
+              labelText: '密码',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text(
+              '记住账号密码（Android Keystore 加密）',
+              style: TextStyle(fontSize: 11.5),
+            ),
+            value: _remember,
+            onChanged: (bool? value) =>
+                setState(() => _remember = value ?? false),
+          ),
+          if (_loginMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _loginMessage!,
+                style: const TextStyle(fontSize: 11, color: Color(0xFFB91C1C)),
+              ),
+            ),
+          FilledButton(
+            onPressed: _busy ? null : _login,
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('登录信息门户'),
+          ),
+          TextButton(
+            onPressed: () => _goTo(2),
+            child: const Text('稍后登录'),
           ),
         ],
-      ),
+        if (auth.isLoggedIn)
+          FilledButton(
+            onPressed: () => _goTo(2),
+            child: const Text('下一步'),
+          ),
+      ],
+    );
+  }
+
+  Widget _locationPage() {
+    return _pageScaffold(
+      icon: Icons.my_location_rounded,
+      title: '开启定位',
+      description: '授权后会显示当前位置的实时天气。拒绝也没关系，将使用南京工程学院江宁校区作为默认位置。',
+      step: '3 / 4',
+      children: <Widget>[
+        FilledButton.icon(
+          onPressed: _locationRequested ? null : _requestLocation,
+          icon: Icon(
+            _locationGranted
+                ? Icons.check_circle_rounded
+                : Icons.location_on_outlined,
+          ),
+          label: Text(
+            _locationGranted
+                ? '已授权定位'
+                : (_locationRequested ? '未授权，使用默认位置' : '允许定位'),
+          ),
+        ),
+        TextButton(
+          onPressed: () => _goTo(3),
+          child: const Text('使用默认位置，继续'),
+        ),
+      ],
+    );
+  }
+
+  Widget _finishPage() {
+    return _pageScaffold(
+      icon: Icons.auto_awesome_rounded,
+      title: '一切就绪',
+      description: '愿你的每一节课都不迟到，每一次考试都顺利，每一份作业都按时完成。',
+      step: '4 / 4',
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppTheme.cardColor(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.borderColor(context)),
+          ),
+          child: const Text(
+            '之后可以在「我的」里修改登录、网络、主题与缓存设置。',
+            style: TextStyle(fontSize: 11.5, height: 1.6),
+          ),
+        ),
+        const SizedBox(height: 22),
+        FilledButton(
+          onPressed: _finish,
+          child: const Text('进入 NJIT Pocket'),
+        ),
+      ],
     );
   }
 }
 
-class _DoneBadge extends StatelessWidget {
-  const _DoneBadge();
+class _FeatureRow extends StatelessWidget {
+  const _FeatureRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF16A34A).withOpacity(0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(Icons.check_rounded, size: 13, color: Color(0xFF16A34A)),
-          SizedBox(width: 3),
-          Text(
-            '已完成',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF16A34A),
-            ),
-          ),
-        ],
-      ),
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: const TextStyle(fontSize: 11.5, height: 1.4)),
+        ),
+      ],
     );
   }
 }

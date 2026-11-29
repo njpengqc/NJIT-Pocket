@@ -380,7 +380,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
           _installMessage = '安装包已被清理，请重新下载。';
           break;
         default:
-          _installMessage = '无法调起系统安装器，请改用「浏览器下载」。';
+          _installMessage = result.startsWith('failed:')
+              ? '安装失败：${result.substring(7)}'
+              : '无法调起系统安装器，请改用「浏览器下载」。';
       }
     });
   }

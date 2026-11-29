@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,11 +26,15 @@ class _NjitPocketAppState extends State<NjitPocketApp>
   final GlobalKey<NavigatorState> _navigatorKey =
       GlobalKey<NavigatorState>();
   bool _startupRan = false;
+  Timer? _networkTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _networkTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) context.read<NetworkController>().refresh();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _startupRan) return;
       _startupRan = true;
@@ -70,6 +76,7 @@ class _NjitPocketAppState extends State<NjitPocketApp>
 
   @override
   void dispose() {
+    _networkTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -82,6 +89,7 @@ class _NjitPocketAppState extends State<NjitPocketApp>
       CookieService.flush();
     }
     if (state == AppLifecycleState.resumed && mounted) {
+      context.read<NetworkController>().refresh();
       final AuthController auth = context.read<AuthController>();
       if (auth.isLoggedIn && !auth.isBusy) {
         auth.checkSession();

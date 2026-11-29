@@ -180,6 +180,13 @@ class JwglService {
 })();
 ''';
 
+  static const String _trainingTabJs = '''
+(function(){
+  var tab = document.querySelector('a[href="#content_xsxxgl_pyfaxx"]');
+  if (tab) tab.click();
+})();
+''';
+
   static const String _trainingJs = '''
 (function(){
   var el = document.querySelector('#content_xsxxgl_pyfaxx');
@@ -376,6 +383,7 @@ class JwglService {
       path: profilePath,
       script: _trainingJs,
       onCampus: onCampus,
+      preScript: _trainingTabJs,
     );
     final dynamic decoded = jsonDecode(raw!);
     if (decoded is! Map) throw JwglException('培养方案格式异常');

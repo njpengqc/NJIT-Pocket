@@ -424,6 +424,9 @@ class _NoticePageState extends State<NoticePage> {
 
   List<XxtItem> _sorted(List<XxtItem> source) {
     final List<XxtItem> list = source
+        .where((XxtItem item) =>
+            item.deadline == null ||
+            item.deadline!.isAfter(DateTime.now()))
         .where((XxtItem item) => _filter == null || item.kind == _filter)
         .toList();
     list.sort((XxtItem a, XxtItem b) {
