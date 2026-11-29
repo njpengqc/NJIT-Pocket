@@ -1124,34 +1124,39 @@ class _CourseBlock extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: color.withOpacity(0.45), width: 0.8),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              course.name,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.25,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-            if (course.classroom.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 2),
-              Text(
-                course.classroom,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 9,
-                  height: 1.3,
-                  color: color.withOpacity(0.9),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final bool compact = constraints.maxHeight < 90;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  course.name,
+                  maxLines: compact ? 2 : 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.25,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
                 ),
-              ),
-            ],
-          ],
+                if (course.classroom.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    course.classroom,
+                    maxLines: compact ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9,
+                      height: 1.3,
+                      color: color.withOpacity(0.9),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
