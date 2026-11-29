@@ -187,7 +187,7 @@ class JwglService {
     var day = parseInt(tbody.id.substring(3), 10);
     if (!day || day < 1 || day > 7) return;
     tbody.querySelectorAll('td[id^="jc_"]').forEach(function(td){
-      var match = td.id.match(/^jc_\\d+-(\\d+)-(\\d+)$/);
+      var match = td.id.match(/^jc_\\d+-(\\d+)-(\\d+)\$/);
       if (!match) return;
       var start = parseInt(match[1], 10);
       var end = parseInt(match[2], 10);
@@ -204,8 +204,8 @@ class JwglService {
         if (!weeksText) weeksText = pick(/\\((\\d+-\\d+)节\\)/);
         out.push({
           name: name,
-          teacher: pick(/教师\\s*[:：]\\s*(.*?)(?:\\s+教学班|\\s+$)/),
-          classroom: pick(/上课地点[:：]\\s*(.*?)(?:\\s+教师|\\s+教学班|\\s+$)/),
+          teacher: pick(/教师\\s*[:：]\\s*(.*?)(?:\\s+教学班|\\s+\$)/),
+          classroom: pick(/上课地点[:：]\\s*(.*?)(?:\\s+教师|\\s+教学班|\\s+\$)/),
           day: day,
           start: start,
           end: end,
