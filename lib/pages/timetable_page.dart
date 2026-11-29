@@ -57,7 +57,7 @@ class _TimetablePageState extends State<TimetablePage> {
     setState(() {
       _data = data;
       _loading = false;
-      _week = data?.currentWeek ?? 1;
+      _week = data?.defaultWeek ?? 1;
     });
   }
 
@@ -494,7 +494,7 @@ class _TimetablePageState extends State<TimetablePage> {
               ),
               const Spacer(),
               TextButton(
-                onPressed: () => setState(() => _week = data.currentWeek),
+                onPressed: () => setState(() => _week = data.defaultWeek),
                 child: const Text(
                   '本周',
                   style: TextStyle(fontSize: 11.5),

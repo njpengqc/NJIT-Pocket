@@ -109,6 +109,18 @@ class TimetableData {
     return week.clamp(1, totalWeeks);
   }
 
+  /// 默认展示的周次：如果今天是周末，且本周没有周末课程，
+  /// 就直接展示下一周，避免周末打开课表只看到空表。
+  int get defaultWeek {
+    final int week = currentWeek;
+    final DateTime now = DateTime.now();
+    if (now.weekday < DateTime.saturday) return week;
+    if (week >= totalWeeks) return week;
+    final bool hasWeekend = coursesForWeek(week)
+        .any((Course course) => course.dayOfWeek >= DateTime.saturday);
+    return hasWeekend ? week : week + 1;
+  }
+
   List<Course> coursesForWeek(int week) =>
       courses.where((Course course) => course.isActive(week)).toList();
 

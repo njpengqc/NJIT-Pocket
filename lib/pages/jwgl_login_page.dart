@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -55,6 +57,77 @@ class _JwglLoginPageState extends State<JwglLoginPage> {
       _loggedIn = true;
       _loading = false;
     });
+  }
+
+  bool _autoOpening = false;
+
+  /// 校外从门户进入时，自动点开「可用应用 → 教务服务 → 教务系统」。
+  Future<void> _autoOpenJwgl(InAppWebViewController controller) async {
+    if (widget.onCampus || _autoOpening) return;
+    _autoOpening = true;
+    try {
+      for (int i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!mounted) return;
+        final String current =
+            (await controller.getUrl())?.toString() ?? '';
+        final String lower = current.toLowerCase();
+        if (lower.contains('authserver') || lower.contains('login')) return;
+        if (lower.contains('/jwglxt')) return;
+        if (!lower.contains('casb.njit.edu.cn') &&
+            !lower.contains('ehallsdp.njit.edu.cn')) {
+          continue;
+        }
+        await _clickText(controller, '可用应用');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _clickText(controller, '教务服务');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _clickText(controller, '教务系统');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _clickText(controller, '进入服务');
+      }
+    } finally {
+      _autoOpening = false;
+    }
+  }
+
+  Future<void> _clickText(
+    InAppWebViewController controller,
+    String text,
+  ) async {
+    final String js = r'''
+(function(text){
+  function visible(el){
+    try{
+      var r = el.getBoundingClientRect();
+      var s = window.getComputedStyle(el);
+      return r.width > 2 && r.height > 2 && s.display !== 'none' &&
+        s.visibility !== 'hidden';
+    }catch(e){ return false; }
+  }
+  var docs = [document];
+  for (var f = 0; f < window.frames.length; f++) {
+    try { docs.push(window.frames[f].document); } catch (e) {}
+  }
+  for (var d = 0; d < docs.length; d++) {
+    var nodes = docs[d].querySelectorAll('a,button,li,div,span,h5,p');
+    for (var i = 0; i < nodes.length; i++) {
+      var value = (nodes[i].innerText || nodes[i].textContent || '')
+        .replace(/\s+/g, '');
+      if (!value || value.length > 12) continue;
+      if (value.indexOf(text) < 0 || !visible(nodes[i])) continue;
+      try { nodes[i].click(); return 'OK'; } catch (e) {}
+    }
+  }
+  return 'NO';
+})(__TEXT__)
+'''
+        .replaceFirst('__TEXT__', jsonEncode(text));
+    try {
+      await controller.evaluateJavascript(source: js);
+    } catch (_) {
+      // ignore
+    }
   }
 
   @override
@@ -142,6 +215,7 @@ class _JwglLoginPageState extends State<JwglLoginPage> {
                         onLoadStop:
                             (InAppWebViewController controller, WebUri? url) async {
                           await _onLoadStop(url?.toString() ?? '');
+                          await _autoOpenJwgl(controller);
                         },
                         onProgressChanged: (_, int progress) {
                           if (!mounted) return;

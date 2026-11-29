@@ -64,14 +64,12 @@ class AuthController extends ChangeNotifier {
     _notify();
 
     final bool alive = await PortalService.instance.isLoggedIn(
-      intranet: intranet,
+      intranet: false,
     );
     if (alive) {
       _status = AuthStatus.loggedIn;
-      // 恢复登录态时同步记录当前网络，否则进入教务时会被误判为未登录，
-      // 再次弹出登录页。
-      _intranetLoggedIn = intranet;
-      _externalLoggedIn = !intranet;
+      _intranetLoggedIn = true;
+      _externalLoggedIn = true;
       _sessionExpired = false;
       _notify();
       return;
@@ -104,23 +102,8 @@ class AuthController extends ChangeNotifier {
 
   Future<void> ensureForNetwork(bool intranet) async {
     if (!isLoggedIn || _busy) return;
-    if (intranet ? _intranetLoggedIn : _externalLoggedIn) return;
-
-    final SavedCredential? saved = await CredentialStore.read();
-    if (saved == null) {
-      _status = AuthStatus.loggedOut;
-      _intranetLoggedIn = false;
-      _externalLoggedIn = false;
-      _message = '网络环境已切换，请重新登录信息门户';
-      _notify();
-      return;
-    }
-    await login(
-      saved.username,
-      saved.password,
-      remember: true,
-      intranet: intranet,
-    );
+    // 统一使用校外门户的登录态，校内/校外切换时只校验，不再强制重新登录。
+    await checkSession();
   }
 
   Future<bool> checkSession() async {
@@ -128,12 +111,14 @@ class AuthController extends ChangeNotifier {
     _busy = true;
     _notify();
     final bool ok = await PortalService.instance.isLoggedIn(
-      intranet: _intranetLoggedIn,
+      intranet: false,
     );
     if (ok) {
       await _session?.dispose();
       _session = null;
       _captcha = null;
+      _intranetLoggedIn = true;
+      _externalLoggedIn = true;
     }
     _status = ok ? AuthStatus.loggedIn : AuthStatus.loggedOut;
     if (ok) {
@@ -171,7 +156,7 @@ class AuthController extends ChangeNotifier {
         _session = session;
 
         final bool started = await session.start(
-          url: PortalService.portalUrlFor(intranet),
+          url: PortalService.portalUrlFor(false),
         );
         if (!started) {
           await session.dispose();
@@ -183,7 +168,7 @@ class AuthController extends ChangeNotifier {
 
         final PortalPageState? state = await session.readState();
         if (state != null && !state.isLoginPage) {
-          await _completeSuccess(username, password, remember, intranet);
+          await _completeSuccess(username, password, remember, false);
           return PortalLoginOutcome.success;
         }
 
@@ -209,7 +194,7 @@ class AuthController extends ChangeNotifier {
 
       switch (outcome) {
         case PortalLoginOutcome.success:
-          await _completeSuccess(username, password, remember, intranet);
+          await _completeSuccess(username, password, remember, false);
           break;
         case PortalLoginOutcome.needCaptcha:
           final Uint8List? refreshed = await _session!.captchaBytes();
@@ -254,8 +239,8 @@ class AuthController extends ChangeNotifier {
   /// 用户在应用内网页里手动完成登录后调用。
   void markLoggedIn({String? username, bool intranet = false}) {
     _status = AuthStatus.loggedIn;
-    _intranetLoggedIn = intranet;
-    _externalLoggedIn = !intranet;
+    _intranetLoggedIn = true;
+    _externalLoggedIn = true;
     _sessionExpired = false;
     _message = null;
     if (username != null && username.isNotEmpty) {
@@ -299,8 +284,8 @@ class AuthController extends ChangeNotifier {
     _session = null;
     _captcha = null;
     _status = AuthStatus.loggedIn;
-    _intranetLoggedIn = intranet;
-    _externalLoggedIn = !intranet;
+    _intranetLoggedIn = true;
+    _externalLoggedIn = true;
     _sessionExpired = false;
     _username = username;
     _message = null;
