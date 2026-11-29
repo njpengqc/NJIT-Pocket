@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.1%20Preview-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.2%20Preview-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.24-02569B">
 </p>
@@ -107,6 +107,7 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 
 兼容 NexioSchedule 备份 JSON（`courses` + `semester_settings`）以及「拾光」格式。
 也支持直接粘贴 **WakeUp 分享口令**，由内置解析器自动抓取并转换为课表。
+课表默认整屏显示，周末无课时自动隐藏；左右大幅滑动切换周次。
 支持手动添加 / 编辑 / 删除课程，以及本周停课与仅本周调整。
 支持系统文件选择器导入、剪贴板粘贴、周次切换、课程详情、清空。
 固定节次时间为：
@@ -136,9 +137,9 @@ NJIT Pocket 把校园服务集中到一个 App：信息门户、教务、校历�
 ### 更新
 
 - 正式版 / 预览版双通道，预览版构建默认检查预览通道；
-- **可重新安装当前最新版本**：即使已是最新，也可在正式版 / 预览版之间切换并重新下载安装；
+- 已是最新时提供「重新安装最新版本」；有新版本时只提示升级；
 - 检查 GitHub Releases，并对官方源与国内镜像测速，自动选择最快可用镜像；
-- **应用内下载 APK 并调起系统安装器**，无需跳转浏览器；安装未知应用权限不足时会引导开启；
+- **应用内下载 APK 并调起系统安装器**，无需跳转浏览器；使用系统 PackageInstaller，不申请安装未知应用权限；
 - 更新日志内置于 App，可离线查看。
 
 ## 技术栈

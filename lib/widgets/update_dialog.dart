@@ -143,9 +143,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
     final UpdateInfo? info = _info;
     if (info != null &&
         UpdateService.instance.isNewer(info.version, AppInfo.version)) {
-      return '下载并安装';
+      return '升级到 ${info.version}';
     }
-    return '重新安装';
+    return '重新安装最新版本';
   }
 
   Widget _buildDownloading() {
@@ -206,18 +206,20 @@ class _UpdateDialogState extends State<UpdateDialog> {
         Text(
           newer
               ? '发现新版本 ${info.version}'
-              : '当前已是$channelLabel最新版本 ${info.version}',
+              : '当前已是最新版本',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
-          '当前 ${AppInfo.version} · ${AppInfo.channel} · 最新$channelLabel ${info.version}',
+          newer
+              ? '当前版本 ${AppInfo.version} → 新版本 ${info.version}（$channelLabel）'
+              : '当前版本 ${AppInfo.version} · ${AppInfo.channel}（$channelLabel ${info.version}）',
           style: const TextStyle(fontSize: 11),
         ),
         if (!newer) ...<Widget>[
           const SizedBox(height: 6),
           Text(
-            '可以重新下载并安装当前最新$channelLabel。',
+            '如需修复安装或切换通道，可重新安装最新$channelLabel。',
             style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
           ),
         ],

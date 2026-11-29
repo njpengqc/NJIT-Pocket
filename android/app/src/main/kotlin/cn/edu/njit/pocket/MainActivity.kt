@@ -2,9 +2,12 @@ package cn.edu.njit.pocket
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -15,14 +18,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.webkit.CookieManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -114,37 +115,30 @@ class MainActivity : FlutterActivity() {
         val file = File(path)
         if (!file.exists()) return "missing"
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()
-        ) {
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:$packageName"),
-                    ),
-                )
-            } catch (_: Exception) {
-                // 用户可手动在系统设置中开启。
-            }
-            return "permission"
-        }
-
         return try {
-            val uri = FileProvider.getUriForFile(
-                this,
-                "$packageName.fileprovider",
-                file,
+            val installer = packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL,
             )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(
-                    uri,
-                    "application/vnd.android.package-archive",
-                )
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            params.setAppPackageName(packageName)
+            val sessionId = installer.createSession(params)
+            val session = installer.openSession(sessionId)
+            session.openWrite("base.apk", 0, file.length()).use { output ->
+                file.inputStream().use { input ->
+                    input.copyTo(output)
+                }
+                session.fsync(output)
             }
-            startActivity(intent)
+            val intent = Intent(this, InstallResultReceiver::class.java)
+                .setAction(ACTION_INSTALL_RESULT)
+            val pendingIntent = PendingIntent.getBroadcast(
+                this,
+                sessionId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            session.commit(pendingIntent.intentSender)
+            session.close()
             "ok"
         } catch (error: Exception) {
             "failed"
@@ -497,5 +491,12 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_WRITE_STORAGE = 1001
         private const val REQUEST_LOCATION = 1002
         private const val REQUEST_PICK_JSON = 1003
+        const val ACTION_INSTALL_RESULT = "cn.edu.njit.pocket.INSTALL_RESULT"
+    }
+}
+
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        // 安装结果由系统界面展示，这里仅接收回调避免广播无人处理。
     }
 }

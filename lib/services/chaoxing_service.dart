@@ -411,8 +411,8 @@ class ChaoxingService {
       final String answerStatus = cells[5];
       if (_isDone(answerStatus)) continue;
 
-      final DateTime? start = _parseFullDateTime(timeText);
-      final DateTime? end = _parseExamEnd(timeText);
+      final DateTime? start = _parseExamStart(timeText);
+      final DateTime? end = _parseExamEnd(timeText, start);
       if (end != null && end.isBefore(DateTime.now())) continue;
 
       items.add(
@@ -423,7 +423,7 @@ class ChaoxingService {
           content: '',
           source: _courseFromExam(name),
           publishText: timeText,
-          deadline: start,
+          deadline: end ?? start,
         ),
       );
     }
@@ -568,41 +568,91 @@ class ChaoxingService {
     return best;
   }
 
-  DateTime? _parseFullDateTime(String text) {
-    final RegExpMatch? match = RegExp(
-      r'(\d{4})-(\d{1,2})-(\d{1,2})\s*(\d{1,2}):(\d{2})',
-    ).firstMatch(text);
-    if (match == null) return null;
-    try {
-      return DateTime(
-        int.parse(match.group(1)!),
-        int.parse(match.group(2)!),
-        int.parse(match.group(3)!),
-        int.parse(match.group(4)!),
-        int.parse(match.group(5)!),
-      );
-    } catch (_) {
-      return null;
-    }
+  DateTime? _parseExamStart(String text) {
+    final DateTime? date = _parseExamDate(text);
+    final RegExpMatch? time =
+        RegExp(r'(\d{1,2}):(\d{2})').firstMatch(text);
+    if (date == null || time == null) return date;
+    return DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.parse(time.group(1)!),
+      int.parse(time.group(2)!),
+    );
   }
 
-  DateTime? _parseExamEnd(String text) {
-    final Iterable<RegExpMatch> matches = RegExp(
-      r'(\d{4})-(\d{1,2})-(\d{1,2})\s*(\d{1,2}):(\d{2})',
+  DateTime? _parseExamEnd(String text, DateTime? start) {
+    final Iterable<RegExpMatch> fullDates = RegExp(
+      r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})',
     ).allMatches(text);
-    if (matches.isEmpty) return null;
-    RegExpMatch match = matches.last;
-    try {
-      return DateTime(
-        int.parse(match.group(1)!),
-        int.parse(match.group(2)!),
-        int.parse(match.group(3)!),
-        int.parse(match.group(4)!),
-        int.parse(match.group(5)!),
-      );
-    } catch (_) {
-      return null;
+    DateTime? date;
+    if (fullDates.isNotEmpty) {
+      final RegExpMatch lastDate = fullDates.last;
+      try {
+        date = DateTime(
+          int.parse(lastDate.group(1)!),
+          int.parse(lastDate.group(2)!),
+          int.parse(lastDate.group(3)!),
+        );
+      } catch (_) {
+        date = null;
+      }
     }
+    date ??= _parseExamDate(text);
+    if (date == null) return start;
+    final Iterable<RegExpMatch> times =
+        RegExp(r'(\d{1,2}):(\d{2})').allMatches(text);
+    if (times.isEmpty) return start;
+    final RegExpMatch last = times.last;
+    final DateTime end = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.parse(last.group(1)!),
+      int.parse(last.group(2)!),
+    );
+    if (start != null && end.isBefore(start)) {
+      return end.add(const Duration(days: 1));
+    }
+    return end;
+  }
+
+  DateTime? _parseExamDate(String text) {
+    RegExpMatch? match = RegExp(
+      r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})',
+    ).firstMatch(text);
+    if (match != null) {
+      try {
+        return DateTime(
+          int.parse(match.group(1)!),
+          int.parse(match.group(2)!),
+          int.parse(match.group(3)!),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    match = RegExp(r'(\d{1,2})-(\d{1,2})').firstMatch(text);
+    if (match == null) return null;
+    final int month = int.parse(match.group(1)!);
+    final int day = int.parse(match.group(2)!);
+    final DateTime now = DateTime.now();
+    DateTime? best;
+    for (final int year in <int>[now.year - 1, now.year, now.year + 1]) {
+      try {
+        final DateTime candidate = DateTime(year, month, day);
+        if (best == null ||
+            candidate.difference(now).inDays.abs() <
+                best.difference(now).inDays.abs()) {
+          best = candidate;
+        }
+      } catch (_) {
+        // ignore
+      }
+    }
+    return best;
   }
 
   String _courseFromExam(String name) {

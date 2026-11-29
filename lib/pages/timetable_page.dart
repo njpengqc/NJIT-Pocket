@@ -501,6 +501,8 @@ class _TimetablePageState extends State<TimetablePage> {
     final ThemeData theme = Theme.of(context);
     final List<Course> courses = data.coursesForWeek(_week);
     final int totalWeeks = data.totalWeeks;
+    final bool showWeekend = courses.any((Course course) => course.dayOfWeek >= 6);
+    final int dayCount = showWeekend ? 7 : 5;
 
     return Column(
       children: <Widget>[
@@ -546,61 +548,95 @@ class _TimetablePageState extends State<TimetablePage> {
         ),
         const SizedBox(height: 4),
         Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: 54 + _dayNames.length * 78,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
-                child: Column(
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      decoration: BoxDecoration(
-                        color: AppTheme.cardColor(context),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.borderColor(context)),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          const SizedBox(width: 54),
-                          for (final String day in _dayNames)
-                            SizedBox(
-                              width: 78,
-                              child: Text(
-                                day,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: theme.colorScheme.onSurfaceVariant,
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              const double timeWidth = 40;
+              const double horizontalPadding = 8;
+              final double available =
+                  constraints.maxWidth - timeWidth - horizontalPadding * 2;
+              final double dayWidth = available / dayCount;
+              final bool compact = dayCount == 7;
+
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragEnd: (DragEndDetails details) {
+                  final double velocity = details.primaryVelocity ?? 0;
+                  if (velocity < -250 && _week < totalWeeks) {
+                    setState(() => _week++);
+                  } else if (velocity > 250 && _week > 1) {
+                    setState(() => _week--);
+                  }
+                },
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    0,
+                    horizontalPadding,
+                    20,
+                  ),
+                  child: Column(
+                    children: <Widget>[
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardColor(context),
+                          borderRadius: BorderRadius.circular(12),
+                          border:
+                              Border.all(color: AppTheme.borderColor(context)),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const SizedBox(width: timeWidth),
+                            for (int day = 1; day <= dayCount; day++)
+                              SizedBox(
+                                width: dayWidth,
+                                child: Text(
+                                  _dayNames[day - 1],
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: compact ? 10.5 : 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    _buildGrid(courses),
-                  ],
+                      const SizedBox(height: 4),
+                      _buildGrid(
+                        courses,
+                        dayCount: dayCount,
+                        dayWidth: dayWidth,
+                        timeWidth: timeWidth,
+                        compact: compact,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  Widget _buildGrid(List<Course> courses) {
-    const double rowHeight = 76;
+  Widget _buildGrid(
+    List<Course> courses, {
+    required int dayCount,
+    required double dayWidth,
+    required double timeWidth,
+    required bool compact,
+  }) {
+    const double rowHeight = 68;
     final ThemeData theme = Theme.of(context);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SizedBox(
-          width: 54,
+          width: timeWidth,
           child: Column(
             children: <Widget>[
               for (int i = 0; i < _sectionTimes.length; i++)
@@ -612,7 +648,7 @@ class _TimetablePageState extends State<TimetablePage> {
                       Text(
                         '${i + 1}',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: compact ? 10 : 11.5,
                           fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -621,7 +657,7 @@ class _TimetablePageState extends State<TimetablePage> {
                       Text(
                         _sectionTimes[i].split('-').first,
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: compact ? 7.5 : 8.5,
                           color: theme.colorScheme.onSurfaceVariant
                               .withOpacity(0.75),
                         ),
@@ -632,46 +668,47 @@ class _TimetablePageState extends State<TimetablePage> {
             ],
           ),
         ),
-        for (int day = 1; day <= 7; day++)
+        for (int day = 1; day <= dayCount; day++)
           SizedBox(
-            width: 78,
+            width: dayWidth,
             height: rowHeight * _sectionTimes.length,
             child: Stack(
-                children: <Widget>[
-                  for (int i = 0; i < _sectionTimes.length; i++)
-                    Positioned(
-                      top: i * rowHeight,
-                      left: 0,
-                      right: 0,
-                      height: rowHeight,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: BorderSide(
-                              color: AppTheme.borderColor(context),
-                              width: 0.6,
-                            ),
+              children: <Widget>[
+                for (int i = 0; i < _sectionTimes.length; i++)
+                  Positioned(
+                    top: i * rowHeight,
+                    left: 0,
+                    right: 0,
+                    height: rowHeight,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: AppTheme.borderColor(context),
+                            width: 0.6,
                           ),
                         ),
                       ),
                     ),
-                  for (final Course course in courses
-                      .where((Course c) => c.dayOfWeek == day))
-                    Positioned(
-                      top: (course.startSection - 1) * rowHeight + 1,
-                      left: 2,
-                      right: 2,
-                      height: (course.endSection - course.startSection + 1) *
-                              rowHeight -
-                          3,
-                      child: _CourseBlock(
-                        course: course,
-                        onTap: () => _showCourse(course),
-                      ),
+                  ),
+                for (final Course course in courses
+                    .where((Course c) => c.dayOfWeek == day))
+                  Positioned(
+                    top: (course.startSection - 1) * rowHeight + 1,
+                    left: 1,
+                    right: 1,
+                    height: (course.endSection - course.startSection + 1) *
+                            rowHeight -
+                        3,
+                    child: _CourseBlock(
+                      course: course,
+                      compact: compact,
+                      onTap: () => _showCourse(course),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
+          ),
       ],
     );
   }
@@ -1107,9 +1144,14 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
   }
 }
 class _CourseBlock extends StatelessWidget {
-  const _CourseBlock({required this.course, required this.onTap});
+  const _CourseBlock({
+    required this.course,
+    required this.compact,
+    required this.onTap,
+  });
 
   final Course course;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -1126,17 +1168,17 @@ class _CourseBlock extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            final bool compact = constraints.maxHeight < 90;
+            final bool tight = constraints.maxHeight < 90;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
                   course.name,
-                  maxLines: compact ? 2 : 4,
+                  maxLines: tight ? 2 : 4,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
-                    height: 1.25,
+                    fontSize: compact ? 8.5 : 10.5,
+                    height: 1.2,
                     fontWeight: FontWeight.w600,
                     color: color,
                   ),
@@ -1145,11 +1187,11 @@ class _CourseBlock extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     course.classroom,
-                    maxLines: compact ? 1 : 2,
+                    maxLines: tight ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 9,
-                      height: 1.3,
+                      fontSize: compact ? 7 : 8.5,
+                      height: 1.25,
                       color: color.withOpacity(0.9),
                     ),
                   ),
