@@ -114,33 +114,19 @@ class _HomePageState extends State<HomePage> {
     final AuthController auth = context.read<AuthController>();
     final bool onCampus = network.onCampus;
 
-    if (onCampus) {
-      if (!auth.isIntranetLoggedIn) {
-        final bool? loggedIn = await navigator.push<bool>(
-          MaterialPageRoute<bool>(
-            builder: (_) => const LoginPage(intranet: true, autoSubmit: true),
-          ),
-        );
-        if (!mounted || loggedIn != true) return;
-      }
-      navigator.push(
-        _route(
-          WebPage(
-            site: site,
-            overrideUrl: PortalService.jwglEntryUrl,
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (!auth.isExternalLoggedIn) {
-      final bool? loggedIn = await navigator.push<bool>(
+    final bool loggedIn = onCampus
+        ? auth.isIntranetLoggedIn
+        : auth.isExternalLoggedIn;
+    if (!loggedIn) {
+      final bool? ok = await navigator.push<bool>(
         MaterialPageRoute<bool>(
-          builder: (_) => const LoginPage(intranet: false, autoSubmit: true),
+          builder: (_) => LoginPage(
+            intranet: onCampus,
+            autoSubmit: true,
+          ),
         ),
       );
-      if (!mounted || loggedIn != true) return;
+      if (!mounted || ok != true) return;
     }
 
     if (!mounted) return;
@@ -150,8 +136,12 @@ class _HomePageState extends State<HomePage> {
 
     if (result.url == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('未能自动获取教务系统入口，已打开信息门户，请手动点击「教务系统」'),
+        SnackBar(
+          content: Text(
+            onCampus
+                ? '未能自动进入教务系统，已打开信息门户，请手动点击「教务系统」'
+                : '未能自动获取教务系统入口，已打开信息门户，请手动点击「教务系统」',
+          ),
         ),
       );
     }
@@ -160,7 +150,8 @@ class _HomePageState extends State<HomePage> {
       _route(
         WebPage(
           site: site,
-          overrideUrl: result.url ?? PortalService.portalUrl,
+          overrideUrl:
+              result.url ?? PortalService.portalUrlFor(onCampus),
         ),
       ),
     );

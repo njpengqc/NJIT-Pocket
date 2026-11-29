@@ -62,6 +62,8 @@ class NetworkController extends ChangeNotifier {
   bool _vpnActive = false;
   DateTime? _checkedAt;
   bool _disposed = false;
+  CampusNetwork? _pendingStatus;
+  int _pendingCount = 0;
 
   CampusNetwork get status => _status;
 
@@ -103,16 +105,30 @@ class NetworkController extends ChangeNotifier {
     } catch (_) {
       // 忽略持久化失败。
     }
-    await refresh();
+    await refresh(force: true);
   }
 
-  Future<void> refresh() async {
-    if (_status != CampusNetwork.checking) {
-      _status = CampusNetwork.checking;
-      _detail = '正在检测网络…';
-      _notify();
+  Future<void> refresh({bool force = false}) async {
+    final CampusNetwork result = await _probe();
+    if (force || _status == CampusNetwork.checking) {
+      _status = result;
+      _pendingStatus = null;
+      _pendingCount = 0;
+    } else if (result == _status) {
+      _pendingStatus = null;
+      _pendingCount = 0;
+    } else if (result == _pendingStatus) {
+      _pendingCount++;
+      // 校园网探测偶尔会超时，连续两次都不同才真正切换，避免状态来回跳。
+      if (_pendingCount >= 2) {
+        _status = result;
+        _pendingStatus = null;
+        _pendingCount = 0;
+      }
+    } else {
+      _pendingStatus = result;
+      _pendingCount = 1;
     }
-    _status = await _probe();
     _checkedAt = DateTime.now();
     _notify();
   }
@@ -139,7 +155,14 @@ class NetworkController extends ChangeNotifier {
 
     // 真实访问教务登录页，不依赖 DNS 解析结果。
     // 校外直连会超时；校园网 / VPN 会返回教务页或 302 到统一身份认证。
-    if (await _probeJwgl()) {
+    bool intranet = false;
+    for (int attempt = 0; attempt < 2 && !intranet; attempt++) {
+      intranet = await _probeJwgl();
+      if (!intranet) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+    if (intranet) {
       _vpnActive = await CookieService.isVpnActive();
       _detail = _vpnActive
           ? 'VPN 已连接，教务内网地址可达'

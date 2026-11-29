@@ -58,10 +58,6 @@ class PortalService {
 
   /// 信息门户里的应用 ID（来自门户「可用应用」列表）。
   static const String jwglAppId = '5904538791462728';
-
-  /// 教务系统真正的入口（门户 appBizInfo 里的 pcOpenUrl）。
-  static const String jwglEntryUrl =
-      'http://jwjxnew.njit.edu.cn/sso/jziotlogin';
   static const String calendarAppId = '5632605728831874';
 
   static String appShowUrl(String appId) => '$portalUrl/appShow?appId=$appId';
@@ -294,18 +290,23 @@ class PortalService {
   }
 
   Future<bool> _hasJwglSession() async {
-    try {
-      final List<Cookie> cookies = await CookieManager.instance().getCookies(
-        url: WebUri('http://jwjxnew.njit.edu.cn/jwglxt/'),
-      );
-      for (final Cookie cookie in cookies) {
-        if (cookie.name == 'JSESSIONID' &&
-            (cookie.value ?? '').isNotEmpty) {
-          return true;
+    for (final String url in <String>[
+      'https://jwjxnew.njit.edu.cn/jwglxt/',
+      'http://jwjxnew.njit.edu.cn/jwglxt/',
+    ]) {
+      try {
+        final List<Cookie> cookies = await CookieManager.instance().getCookies(
+          url: WebUri(url),
+        );
+        for (final Cookie cookie in cookies) {
+          if ((cookie.name == 'JSESSIONID' || cookie.name == 'route') &&
+              (cookie.value ?? '').isNotEmpty) {
+            return true;
+          }
         }
+      } catch (_) {
+        // ignore
       }
-    } catch (_) {
-      // ignore
     }
     return false;
   }
