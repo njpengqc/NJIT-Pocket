@@ -290,17 +290,27 @@ class JwglService {
 (function(){
   var out = [];
   var seen = {};
-  var nodes = document.querySelectorAll('a[href]');
-  for (var i = 0; i < nodes.length; i++) {
-    var node = nodes[i];
-    var text = (node.innerText || node.textContent || node.title || '').replace(/\s/g, '');
-    if (!text || text.length > 40) continue;
-    var href = node.getAttribute('href') || '';
-    if (!href || href.indexOf('javascript:') === 0 || href === '#') continue;
-    try { href = new URL(href, location.href).href; } catch (e) { continue; }
-    if (seen[href]) continue;
-    seen[href] = 1;
-    out.push({ t: text, h: href });
+  function scan(doc, base){
+    if (!doc) return;
+    var nodes = doc.querySelectorAll('a[href]');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var text = (node.innerText || node.textContent || node.title || '').replace(/\s/g, '');
+      if (!text || text.length > 40) continue;
+      var href = node.getAttribute('href') || '';
+      if (!href || href.indexOf('javascript:') === 0 || href === '#') continue;
+      try { href = new URL(href, base).href; } catch (e) { continue; }
+      if (seen[href]) continue;
+      seen[href] = 1;
+      out.push({ t: text, h: href });
+    }
+  }
+  scan(document, location.href);
+  // 部分版本的正方把左侧菜单放在同源 iframe 里，需要一并扫描。
+  for (var i = 0; i < window.frames.length; i++) {
+    try {
+      scan(window.frames[i].document, window.frames[i].location.href);
+    } catch (e) {}
   }
   return JSON.stringify(out);
 })();
@@ -691,6 +701,7 @@ JSON.stringify(window.__njitFetch || null)
     ];
 
     _PageResult last = const _PageResult();
+    bool emptyTerm = false;
     for (final String term in terms) {
       last = await _fetchJsonOnPage(
         base: base,
@@ -705,6 +716,7 @@ JSON.stringify(window.__njitFetch || null)
           final List<JwglTimetableCourse> courses = _parseKbList(kbList);
           if (courses.isNotEmpty) return courses;
         }
+        if (kbList is List && kbList.isEmpty) emptyTerm = true;
       }
       if (_isLoginPage(last)) break;
     }
@@ -733,6 +745,9 @@ JSON.stringify(window.__njitFetch || null)
 
     if (_isLoginPage(last)) {
       await clearBaseCache();
+    }
+    if (emptyTerm && !_isLoginPage(last)) {
+      throw JwglException('本学期教务课表为空，请确认已选课或学期是否正确');
     }
     throw JwglException(_failure('教务课表', last));
   }
@@ -907,9 +922,7 @@ JSON.stringify(window.__njitFetch || null)
             await controller.evaluateJavascript(source: _trainingTextJs),
           );
           final String text = (map?['text'] ?? '').toString().trim();
-          if (text.length > 20 &&
-              !text.contains('统一身份认证') &&
-              !text.contains('请登录')) {
+          if (_looksLikeTrainingPlan(text)) {
             return _TextResult(
               text: text,
               url: currentUrl,
@@ -937,6 +950,16 @@ JSON.stringify(window.__njitFetch || null)
         return _TextResult(url: currentUrl, title: currentTitle);
       },
     );
+  }
+
+  bool _looksLikeTrainingPlan(String text) {
+    if (text.length < 30) return false;
+    if (text.contains('统一身份认证') || text.contains('请登录')) return false;
+    return text.contains('学分') ||
+        text.contains('课程') ||
+        text.contains('培养目标') ||
+        text.contains('毕业要求') ||
+        text.contains('修读');
   }
 
   // ---------------------------------------------------------------- 解析工具
