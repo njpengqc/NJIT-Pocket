@@ -83,13 +83,9 @@ class NetworkController extends ChangeNotifier {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       final String? stored = prefs.getString(_prefKey);
-      if (stored == null) {
-        // 首次启动默认按校园内网处理，避免初始化阶段误判为校外。
-        _preference = NetworkPreference.intranet;
-        await prefs.setString(_prefKey, NetworkPreference.intranet.name);
-      } else {
-        _preference = _decodePreference(stored);
-      }
+      _preference = stored == null
+          ? NetworkPreference.auto
+          : _decodePreference(stored);
     } catch (_) {
       // 读取失败时保持自动判断。
     }

@@ -43,6 +43,10 @@ class _NjitPocketAppState extends State<NjitPocketApp>
   }
 
   Future<void> _bootstrap() async {
+    final NetworkController network = context.read<NetworkController>();
+    final bool onCampus = await _ensureCampusNetwork(network);
+    if (!onCampus || !mounted) return;
+
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final bool onboardingDone =
         prefs.getBool('onboarding_done_v1') ?? false;
@@ -57,6 +61,39 @@ class _NjitPocketAppState extends State<NjitPocketApp>
     }
 
     await _startMain();
+  }
+
+  Future<bool> _ensureCampusNetwork(NetworkController network) async {
+    while (mounted) {
+      await network.refresh();
+      if (!mounted) return false;
+      if (network.onCampus) return true;
+
+      final bool? retry = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: const Text('需要校园网环境'),
+          content: const Text(
+            'NJIT Pocket 首次启动需要连接学校校园网。'
+            '请连接 NJIT 校园网或学校 VPN 后点击「重新检测」。',
+            style: TextStyle(height: 1.6),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('退出'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('重新检测'),
+            ),
+          ],
+        ),
+      );
+      if (retry != true) return false;
+    }
+    return false;
   }
 
   Future<void> _startMain() async {

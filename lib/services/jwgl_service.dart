@@ -133,6 +133,8 @@ class JwglService {
       '/jwglxt/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default';
   static const String timetablePath =
       '/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default';
+  static const String timetableAltPath =
+      '/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151&layout=default';
 
   static const String _examJs = '''
 (function(){
@@ -396,14 +398,29 @@ class JwglService {
 
   Future<List<JwglTimetableCourse>> fetchTimetable({
     required bool onCampus,
-  }) async {    final String? raw = await _extract(
-      path: timetablePath,
-      script: _timetableJs,
-      onCampus: onCampus,
-      preScript: _termJs,
-    );
-    final dynamic decoded = jsonDecode(raw!);
-    if (decoded is! List) throw JwglException('课表数据格式异常');
+  }) async {
+    String? lastError;
+    for (final String path in <String>[timetablePath, timetableAltPath]) {
+      try {
+        final String? raw = await _extract(
+          path: path,
+          script: _timetableJs,
+          onCampus: onCampus,
+          preScript: _termJs,
+        );
+        final dynamic decoded = jsonDecode(raw!);
+        if (decoded is! List) continue;
+        final List<JwglTimetableCourse> courses =
+            _parseTimetableCourses(decoded);
+        if (courses.isNotEmpty) return courses;
+      } catch (error) {
+        lastError = error.toString();
+      }
+    }
+    throw JwglException(lastError ?? '教务课表为空，可能还没有选课数据');
+  }
+
+  List<JwglTimetableCourse> _parseTimetableCourses(List<dynamic> decoded) {
     final List<JwglTimetableCourse> courses = <JwglTimetableCourse>[];
     for (final dynamic rawItem in decoded) {
       if (rawItem is! Map) continue;
@@ -421,9 +438,6 @@ class JwglService {
           weeks: _parseWeeks((item['weeks'] ?? '').toString()),
         ),
       );
-    }
-    if (courses.isEmpty) {
-      throw JwglException('教务课表为空，可能还没有选课数据');
     }
     return courses;
   }
