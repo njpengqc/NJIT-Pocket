@@ -53,7 +53,7 @@
 | 校历 | `jwc.njit.edu.cn/jxrl/xxxl.htm` | 解析为图片，在 App 内查看 |
 | 智慧报修 | `baoxiu.njit.edu.cn/mnjitrepair/index` | 使用门户登录态打开 |
 | 校园一卡通 | `ecardoffline.njit.edu.cn/...` | 微信 / 企业微信专属 |
-| 消息中心 | `mess.njit.edu.cn/dist/?code=...` | 微信 / 企业微信专属 |
+| 消息中心 | `mess.njit.edu.cn/dist/` | 微信 / 企业微信专属 |
 | 体育场馆预约 | `booking.njit.edu.cn/sport/client/#/home` | 微信 / 企业微信授权登录 |
 | 学习通 | `notice.chaoxing.com` 等 | 作业 / 考试 / 通知只读，手动刷新 |
 
