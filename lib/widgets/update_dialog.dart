@@ -199,7 +199,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   }
 
   void _download() {
-    final UpdateInfo info = _info;
+    final UpdateInfo? info = _info;
     if (info == null) return;
     String? url;
     if (_mirrors.isNotEmpty && _selected >= 0) {
