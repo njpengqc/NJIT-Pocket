@@ -14,6 +14,7 @@ import android.location.LocationManager
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -64,6 +65,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "isVpnActive" -> result.success(isVpnActive())
+                    "wifiSsid" -> result.success(wifiSsid())
                     "requestLocationPermission" -> requestLocationPermission(result)
                     "getLocation" -> result.success(currentLocation())
                     "pickJsonFile" -> pickJsonFile(result)
@@ -264,7 +266,38 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- VPN
+    // ---------------------------------------------------------------- VPN / WiFi
+
+    /**
+     * 当前连接的 WiFi 名称（SSID）。没有连 WiFi、或系统因权限/定位关闭
+     * 而隐藏 SSID 时返回空串。
+     */
+    @SuppressLint("MissingPermission")
+    private fun wifiSsid(): String {
+        return try {
+            val manager =
+                getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = manager.activeNetwork ?: return ""
+            val capabilities = manager.getNetworkCapabilities(network) ?: return ""
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return ""
+
+            var raw = ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val info = capabilities.transportInfo as? android.net.wifi.WifiInfo
+                raw = info?.ssid.orEmpty()
+            }
+            if (raw.isEmpty() || raw == "<unknown ssid>") {
+                val wifi =
+                    applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                @Suppress("DEPRECATION")
+                raw = wifi.connectionInfo?.ssid.orEmpty()
+            }
+            val ssid = raw.trim().removeSurrounding("\"")
+            if (ssid == "<unknown ssid>" || ssid == "0x" || ssid.isEmpty()) "" else ssid
+        } catch (error: Exception) {
+            ""
+        }
+    }
 
     private fun isVpnActive(): Boolean {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

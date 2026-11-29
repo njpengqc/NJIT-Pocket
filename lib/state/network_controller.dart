@@ -43,9 +43,10 @@ enum NetworkPreference {
 /// 会把 4G/5G 和其他 WiFi 全部误判成内网。
 /// 现在的判断顺序：
 /// 1. 手动覆盖（设置页可选）；
-/// 2. 校园内网域名是否解析到私有地址（10/8、172.16/12、192.168/16 等）；
-/// 3. 外网门户是否可达；
-/// 4. 都不可用则视为断网。
+/// 2. 连接的 WiFi 是否为学校 SSID（NJIT / NJIT-WiFi）——最直接、最可靠；
+/// 3. 校园内网域名是否解析到私有地址（10/8、172.16/12、192.168/16 等）；
+/// 4. 外网门户是否可达；
+/// 5. 都不可用则视为断网。
 class NetworkController extends ChangeNotifier {
   static const String _prefKey = 'network_preference';
 
@@ -60,6 +61,7 @@ class NetworkController extends ChangeNotifier {
   CampusNetwork _status = CampusNetwork.checking;
   NetworkPreference _preference = NetworkPreference.auto;
   String? _detail;
+  String _wifiSsid = '';
   bool _vpnActive = false;
   DateTime? _checkedAt;
   bool _disposed = false;
@@ -71,6 +73,9 @@ class NetworkController extends ChangeNotifier {
   bool get isManual => _preference != NetworkPreference.auto;
 
   String? get detail => _detail;
+
+  /// 最近一次检测到的 WiFi 名称，未连接 WiFi 时为空串。
+  String get wifiSsid => _wifiSsid;
 
   DateTime? get checkedAt => _checkedAt;
 
@@ -127,6 +132,14 @@ class NetworkController extends ChangeNotifier {
         break;
     }
 
+    // 校园 WiFi 本身就是最可靠的判断：即使 DNS 返回公网地址，
+    // 连接 NJIT / NJIT-WiFi 也一定可以直接访问校内系统。
+    _wifiSsid = await CookieService.wifiSsid();
+    if (_isCampusWifi(_wifiSsid)) {
+      _detail = '已连接校园 WiFi「$_wifiSsid」';
+      return CampusNetwork.intranet;
+    }
+
     for (final String host in _intranetHosts) {
       final InternetAddress? address = await _resolvePrivate(host);
       if (address != null) {
@@ -152,6 +165,19 @@ class NetworkController extends ChangeNotifier {
 
     _detail = '无法连接学校服务器，请检查网络';
     return CampusNetwork.offline;
+  }
+
+  /// 是否为学校校园 WiFi（NJIT / NJIT-WiFi，含带后缀的变体）。
+  bool _isCampusWifi(String ssid) {
+    final String normalized = ssid
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '-')
+        .replaceAll(' ', '');
+    if (normalized.isEmpty) return false;
+    return normalized == 'njit' ||
+        normalized == 'njit-wifi' ||
+        normalized.startsWith('njit-wifi-');
   }
 
   /// 只有解析到私有地址才算内网；公网可访问的信息门户不再作为依据。

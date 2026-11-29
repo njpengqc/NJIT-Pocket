@@ -121,22 +121,56 @@ class JwglTimetableCourse {
   final List<int> weeks;
 }
 
+/// 一次页面内请求的结果，同时保留下最终页面标题和地址，便于给出可定位的错误。
+class _PageResult {
+  const _PageResult({
+    this.text = '',
+    this.status = 0,
+    this.url = '',
+    this.title = '',
+  });
+
+  final String text;
+  final int status;
+  final String url;
+  final String title;
+
+  bool get hasText => text.trim().isNotEmpty;
+}
+
+class _TextResult {
+  const _TextResult({
+    this.text = '',
+    this.url = '',
+    this.title = '',
+  });
+
+  final String text;
+  final String url;
+  final String title;
+}
+
 class JwglService {
   JwglService._();
 
   static final JwglService instance = JwglService._();
 
-  static const String _baseKey = 'jwgl_webvpn_base_v1';
+  static const String _baseKey = 'jwgl_base_v2';
+  static const String menuPath = '/jwglxt/xtgl/index_initMenu.html';
   static const String examPath =
       '/jwglxt/kwgl/kscx_cxXsksxxIndex.html?gnmkdm=N358105&layout=default';
   static const String profilePath =
-      '/jwglxt/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default';
+      '/jwglxt/xsxxxggl/xsgrxxwh_cxXsGrxx.html?gnmkdm=N100801&layout=default';
   static const String timetablePath =
       '/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default';
   static const String timetableAltPath =
       '/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151&layout=default';
 
-  static const String _examJs = '''
+  /// 课表数据的真实接口：页面里的查询按钮最终请求的就是这个地址。
+  static const String timetableDataPath =
+      '/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151';
+
+  static const String examJs = '''
 (function(){
   var rows = Array.prototype.slice.call(document.querySelectorAll('#tabGrid tr[role="row"]'));
   var out = [];
@@ -152,7 +186,7 @@ class JwglService {
 })();
 ''';
 
-  static const String _profileJs = '''
+  static const String profileJs = '''
 (function(){
   function text(el){ return el ? (el.innerText || '').trim() : ''; }
   function byLabel(label){
@@ -182,23 +216,110 @@ class JwglService {
 })();
 ''';
 
-  static const String _trainingTabJs = '''
+  static const String _trainingTabJs = r'''
 (function(){
-  var tab = document.querySelector('a[href="#content_xsxxgl_pyfaxx"]');
-  if (tab) tab.click();
+  var wanted = ['培养方案'];
+  var nodes = document.querySelectorAll('a, li, span, div[role="tab"], button');
+  for (var i = 0; i < nodes.length; i++) {
+    var t = (nodes[i].innerText || nodes[i].textContent || '').replace(/\s/g, '');
+    if (!t || t.length > 12) continue;
+    for (var k = 0; k < wanted.length; k++) {
+      if (t === wanted[k]) {
+        try { nodes[i].click(); return 'CLICKED'; } catch (e) {}
+      }
+    }
+  }
+  return 'NO';
 })();
 ''';
 
-  static const String _trainingJs = '''
+  static const String _trainingQueryJs = r'''
 (function(){
-  var el = document.querySelector('#content_xsxxgl_pyfaxx');
+  var nodes = document.querySelectorAll('button, a, input[type="button"], input[type="submit"], span');
+  for (var i = 0; i < nodes.length; i++) {
+    var t = (nodes[i].innerText || nodes[i].value || '').replace(/\s/g, '');
+    if (t === '查询' || t === '搜索') {
+      try { nodes[i].click(); return 'CLICKED'; } catch (e) {}
+    }
+  }
+  return 'NO';
+})();
+''';
+
+  static const String _trainingTextJs = r'''
+(function(){
+  function textOf(el){ return el ? (el.innerText || '').trim() : ''; }
+  var text = '';
+  var selectors = [
+    '#content_xsxxgl_pyfaxx',
+    '#pyfa_content',
+    '.pyfa-content',
+    '#pyfaContent',
+    '.tab-pane.active',
+    '#tabContent .active'
+  ];
+  for (var i = 0; i < selectors.length; i++) {
+    var el = document.querySelector(selectors[i]);
+    if (el) {
+      var value = textOf(el);
+      if (value.replace(/\s/g, '').length > 20) { text = value; break; }
+    }
+  }
+  if (!text) {
+    var all = document.querySelectorAll('div, section, table');
+    for (var j = 0; j < all.length; j++) {
+      var value = textOf(all[j]);
+      if (value.indexOf('培养方案') < 0) continue;
+      if (value.length < 60 || value.length > 12000) continue;
+      if (all[j].querySelectorAll('div, table').length > 40) continue;
+      text = value;
+      break;
+    }
+  }
+  var frames = [];
+  var frameNodes = document.querySelectorAll('iframe');
+  for (var k = 0; k < frameNodes.length; k++) {
+    var src = frameNodes[k].src || '';
+    if (src && frames.indexOf(src) < 0) frames.push(src);
+  }
+  return JSON.stringify({ text: text, frames: frames });
+})();
+''';
+
+  static const String _menuLinksJs = r'''
+(function(){
+  var out = [];
+  var seen = {};
+  var nodes = document.querySelectorAll('a[href]');
+  for (var i = 0; i < nodes.length; i++) {
+    var node = nodes[i];
+    var text = (node.innerText || node.textContent || node.title || '').replace(/\s/g, '');
+    if (!text || text.length > 40) continue;
+    var href = node.getAttribute('href') || '';
+    if (!href || href.indexOf('javascript:') === 0 || href === '#') continue;
+    try { href = new URL(href, location.href).href; } catch (e) { continue; }
+    if (seen[href]) continue;
+    seen[href] = 1;
+    out.push({ t: text, h: href });
+  }
+  return JSON.stringify(out);
+})();
+''';
+
+  static const String _pageInfoJs = r'''
+(function(){
   return JSON.stringify({
-    text: el ? (el.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim() : ''
+    url: location.href,
+    title: document.title || ''
   });
 })();
 ''';
 
-  static const String _termJs = '''
+  static const String _fetchStateJs = r'''
+JSON.stringify(window.__njitFetch || null)
+''';
+
+  static const String _termJs = r'''
 (function(){
   var now = new Date();
   var year = now.getFullYear();
@@ -233,13 +354,14 @@ class JwglService {
 })();
 ''';
 
-  static const String _timetableJs = '''(function(){
+  static const String _timetableJs = r'''
+(function(){
   var out = [];
   document.querySelectorAll('#kblist_table tbody[id^="xq_"]').forEach(function(tbody){
     var day = parseInt(tbody.id.substring(3), 10);
     if (!day || day < 1 || day > 7) return;
     tbody.querySelectorAll('td[id^="jc_"]').forEach(function(td){
-      var match = td.id.match(/^jc_\\d+-(\\d+)-(\\d+)\$/);
+      var match = td.id.match(/^jc_\d+-(\d+)-(\d+)$/);
       if (!match) return;
       var start = parseInt(match[1], 10);
       var end = parseInt(match[2], 10);
@@ -247,17 +369,17 @@ class JwglService {
         var titleEl = div.querySelector('u.title');
         var name = titleEl ? (titleEl.innerText || '').trim() : '';
         if (!name) return;
-        var text = (div.innerText || '').replace(/\\s+/g, ' ');
+        var text = (div.innerText || '').replace(/\s+/g, ' ');
         function pick(re){
           var m = text.match(re);
           return m ? m[1].trim() : '';
         }
-        var weeksText = pick(/周数[:：]\\s*([0-9,，\\-]+)\\s*周/);
-        if (!weeksText) weeksText = pick(/\\((\\d+-\\d+)节\\)/);
+        var weeksText = pick(/周数[:：]\s*([0-9,，\-]+\s*周?)/);
+        if (!weeksText) weeksText = pick(/\((\d+-\d+)节\)/);
         out.push({
           name: name,
-          teacher: pick(/教师\\s*[:：]\\s*(.*?)(?:\\s+教学班|\\s+\$)/),
-          classroom: pick(/上课地点[:：]\\s*(.*?)(?:\\s+教师|\\s+教学班|\\s+\$)/),
+          teacher: pick(/教师\s*[:：]\s*(.*?)(?:\s+教学班|\s+$)/),
+          classroom: pick(/上课地点[:：]\s*(.*?)(?:\s+教师|\s+教学班|\s+$)/),
           day: day,
           start: start,
           end: end,
@@ -270,27 +392,197 @@ class JwglService {
 })();
 ''';
 
+  /// 校内、校外分别缓存，避免切换网络后继续使用上一个网络解析出的地址。
+  String _cacheKey(bool onCampus) => '${_baseKey}_${onCampus ? 'in' : 'out'}';
+
   Future<String> _baseUrl({required bool onCampus}) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final String? cached = prefs.getString(_baseKey);
-    if (cached != null && cached.isNotEmpty) return cached;
+    final String? cached = prefs.getString(_cacheKey(onCampus));
+    if (cached != null && cached.startsWith('http')) return cached;
 
-    // 先通过信息门户「教务系统新」建立教务登录态，再取回 WebVPN 地址。
+    // 先通过信息门户「教务系统」建立教务登录态，再取回可用的教务根地址。
     // 直接打开教务登录页会要求滑块验证，门户应用入口通常已完成单点登录。
-    final String? appUrl = await PortalService.instance.launchApp(
-      PortalService.jwglAppId,
-      intranet: onCampus,
-    );
-    if (appUrl != null && appUrl.isNotEmpty) {
-      final int index = appUrl.indexOf('/jwglxt');
-      final String base =
-          index >= 0 ? appUrl.substring(0, index) : appUrl;
-      await prefs.setString(_baseKey, base);
+    String? appUrl;
+    try {
+      appUrl = await PortalService.instance.launchApp(
+        PortalService.jwglAppId,
+        intranet: onCampus,
+      );
+    } catch (_) {
+      appUrl = null;
+    }
+    final String? base = _baseFrom(appUrl);
+    if (base != null) {
+      await prefs.setString(_cacheKey(onCampus), base);
       return base;
     }
 
-    if (onCampus) return 'http://jwjxnew.njit.edu.cn';
-    throw JwglException('无法进入教务系统，请确认信息门户登录状态');
+    if (onCampus) {
+      const String direct = 'http://jwjxnew.njit.edu.cn';
+      await prefs.setString(_cacheKey(onCampus), direct);
+      return direct;
+    }
+    throw JwglException('无法进入教务系统，请先登录信息门户后重试');
+  }
+
+  /// 从门户返回的业务地址里截出教务根地址（/jwglxt 之前的部分）。
+  String? _baseFrom(String? url) {
+    if (url == null || url.isEmpty) return null;
+    final int index = url.toLowerCase().indexOf('/jwglxt');
+    if (index <= 0) return null;
+    final String base = url.substring(0, index);
+    if (!base.startsWith('http')) return null;
+    if (base.contains('login') || base.contains('authserver')) return null;
+    return base;
+  }
+
+  ({int year, String term}) _academicTerm() {
+    final DateTime now = DateTime.now();
+    if (now.month >= 8) return (year: now.year, term: '3');
+    if (now.month == 1) return (year: now.year - 1, term: '3');
+    return (year: now.year - 1, term: '12');
+  }
+
+  String _fetchJs(String apiUrl, String body) => '''
+(function(){
+  window.__njitFetch = {done:false, status:0, text:''};
+  try {
+    fetch(${jsonEncode(apiUrl)}, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: ${jsonEncode(body)}
+    }).then(function(response){
+      return response.text().then(function(text){
+        window.__njitFetch = {
+          done: true,
+          status: response.status,
+          text: text,
+          url: response.url
+        };
+      });
+    }).catch(function(error){
+      window.__njitFetch = {
+        done: true,
+        status: -1,
+        text: String(error),
+        url: ''
+      };
+    });
+    return 'STARTED';
+  } catch (error) {
+    window.__njitFetch = {done:true, status:-2, text:String(error), url:''};
+    return 'ERROR';
+  }
+})();
+''';
+
+  Future<_PageResult> _fetchJsonOnPage({
+    required String base,
+    required String pagePath,
+    required String apiUrl,
+    required String body,
+  }) async {
+    final String pageUrl = pagePath.startsWith('http') ? pagePath : '$base$pagePath';
+    final _PageResult? result = await runHeadlessPage<_PageResult>(
+      url: pageUrl,
+      timeout: const Duration(seconds: 45),
+      action: (InAppWebViewController controller) async {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        for (int attempt = 0; attempt < 2; attempt++) {
+          await controller.evaluateJavascript(source: _fetchJs(apiUrl, body));
+          for (int i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 350));
+            final Map<String, dynamic>? state = _decodeMap(
+              await controller.evaluateJavascript(source: _fetchStateJs),
+            );
+            if (state == null || state['done'] != true) continue;
+            final (String, String) info = await _pageInfo(controller);
+            return _PageResult(
+              text: (state['text'] ?? '').toString(),
+              status: (state['status'] as num?)?.toInt() ?? 0,
+              url: info.$1,
+              title: info.$2,
+            );
+          }
+        }
+        final (String, String) info = await _pageInfo(controller);
+        return _PageResult(url: info.$1, title: info.$2);
+      },
+    );
+    return result ?? const _PageResult();
+  }
+
+  Future<(String, String)> _pageInfo(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      final Map<String, dynamic>? map = _decodeMap(
+        await controller.evaluateJavascript(source: _pageInfoJs),
+      );
+      return (
+        (map?['url'] ?? '').toString(),
+        (map?['title'] ?? '').toString(),
+      );
+    } catch (_) {
+      return ('', '');
+    }
+  }
+
+  Map<String, dynamic>? _decodeMap(dynamic raw) {
+    if (raw is Map) return raw.cast<String, dynamic>();
+    if (raw is! String || raw.isEmpty) return null;
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is Map) return decoded.cast<String, dynamic>();
+    } catch (_) {
+      // ignore
+    }
+    return null;
+  }
+
+  dynamic _tryDecode(String raw) {
+    if (raw.trim().isEmpty) return null;
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isLoginPage(_PageResult result) {
+    final String url = result.url.toLowerCase();
+    final String title = result.title;
+    final String text = result.text;
+    return url.contains('authserver') ||
+        url.contains('login') ||
+        title.contains('登录') ||
+        text.contains('login_slogin') ||
+        text.contains('统一身份认证');
+  }
+
+  String _shortUrl(String url) {
+    final Uri? uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    final String value = uri.replace(query: '').toString();
+    return value.length > 80 ? '${value.substring(0, 80)}…' : value;
+  }
+
+  String _failure(String what, _PageResult result) {
+    if (_isLoginPage(result)) {
+      return '教务登录已过期，请先回首页重新登录信息门户，再重试';
+    }
+    final List<String> lines = <String>['未能读取$what'];
+    if (result.title.isNotEmpty) lines.add('页面：${result.title}');
+    if (result.url.isNotEmpty) lines.add('地址：${_shortUrl(result.url)}');
+    if (result.status > 0 && result.status != 200) {
+      lines.add('状态码：${result.status}');
+    }
+    if (lines.length == 1) lines.add('请确认当前处于校园网，且已登录信息门户');
+    return lines.join('\n');
   }
 
   Future<String?> _extract({
@@ -327,7 +619,7 @@ class JwglService {
   Future<List<ExamInfo>> fetchExams({required bool onCampus}) async {
     final String? raw = await _extract(
       path: examPath,
-      script: _examJs,
+      script: examJs,
       onCampus: onCampus,
     );
     final dynamic decoded = jsonDecode(raw!);
@@ -370,7 +662,7 @@ class JwglService {
   Future<StudentProfile> fetchProfile({required bool onCampus}) async {
     final String? raw = await _extract(
       path: profilePath,
-      script: _profileJs,
+      script: profileJs,
       onCampus: onCampus,
     );
     final dynamic decoded = jsonDecode(raw!);
@@ -384,26 +676,40 @@ class JwglService {
     return profile;
   }
 
-  Future<String> fetchTrainingPlan({required bool onCampus}) async {
-    final String? raw = await _extract(
-      path: profilePath,
-      script: _trainingJs,
-      onCampus: onCampus,
-      preScript: _trainingTabJs,
-    );
-    final dynamic decoded = jsonDecode(raw!);
-    if (decoded is! Map) throw JwglException('培养方案格式异常');
-    final String text = (decoded['text'] ?? '').toString().trim();
-    if (text.isEmpty) {
-      throw JwglException('未读取到培养方案内容');
-    }
-    return text;
-  }
+  // ---------------------------------------------------------------- 课表
 
   Future<List<JwglTimetableCourse>> fetchTimetable({
     required bool onCampus,
   }) async {
-    String? lastError;
+    final String base = await _baseUrl(onCampus: onCampus);
+    final ({int year, String term}) current = _academicTerm();
+
+    // 不同版本的正方用 3/12 或 1/2 表示第一/第二学期，先试当前约定。
+    final List<String> terms = <String>[
+      current.term,
+      current.term == '3' ? '1' : '2',
+    ];
+
+    _PageResult last = const _PageResult();
+    for (final String term in terms) {
+      last = await _fetchJsonOnPage(
+        base: base,
+        pagePath: timetablePath,
+        apiUrl: '$base$timetableDataPath',
+        body: 'xnm=${current.year}&xqm=$term&kzlx=ck',
+      );
+      final dynamic decoded = _tryDecode(last.text);
+      if (decoded is Map) {
+        final dynamic kbList = decoded['kbList'];
+        if (kbList is List && kbList.isNotEmpty) {
+          final List<JwglTimetableCourse> courses = _parseKbList(kbList);
+          if (courses.isNotEmpty) return courses;
+        }
+      }
+      if (_isLoginPage(last)) break;
+    }
+
+    // 接口不可用时回退到页面解析。
     for (final String path in <String>[timetablePath, timetableAltPath]) {
       try {
         final String? raw = await _extract(
@@ -413,15 +719,60 @@ class JwglService {
           preScript: _termJs,
         );
         final dynamic decoded = jsonDecode(raw!);
-        if (decoded is! List) continue;
-        final List<JwglTimetableCourse> courses =
-            _parseTimetableCourses(decoded);
-        if (courses.isNotEmpty) return courses;
+        if (decoded is List) {
+          final List<JwglTimetableCourse> courses =
+              _parseTimetableCourses(decoded);
+          if (courses.isNotEmpty) return courses;
+        }
       } catch (error) {
-        lastError = error.toString();
+        if (error is JwglException && error.message.contains('登录')) {
+          throw error;
+        }
       }
     }
-    throw JwglException(lastError ?? '教务课表为空，可能还没有选课数据');
+
+    if (_isLoginPage(last)) {
+      await clearBaseCache();
+    }
+    throw JwglException(_failure('教务课表', last));
+  }
+
+  List<JwglTimetableCourse> _parseKbList(List<dynamic> items) {
+    final List<JwglTimetableCourse> courses = <JwglTimetableCourse>[];
+    for (final dynamic rawItem in items) {
+      if (rawItem is! Map) continue;
+      final Map<String, dynamic> item = rawItem.cast<String, dynamic>();
+      final String name = (item['kcmc'] ?? '').toString().trim();
+      if (name.isEmpty) continue;
+      final int day = int.tryParse((item['xqj'] ?? '').toString()) ?? 0;
+      if (day < 1 || day > 7) continue;
+      final String sections = (item['jcs'] ?? item['jc'] ?? '').toString();
+      final ({int start, int end}) range = _parseSections(sections);
+      courses.add(
+        JwglTimetableCourse(
+          name: name,
+          teacher: (item['xm'] ?? item['jsxm'] ?? '').toString(),
+          classroom: (item['cdmc'] ?? item['jxdd'] ?? '').toString(),
+          day: day,
+          startSection: range.start,
+          endSection: range.end,
+          weeks: _parseWeeks((item['zcd'] ?? '').toString()),
+        ),
+      );
+    }
+    return courses;
+  }
+
+  ({int start, int end}) _parseSections(String raw) {
+    final RegExpMatch? match = RegExp(r'(\d+)\s*[-~至]\s*(\d+)').firstMatch(raw);
+    if (match != null) {
+      final int start = int.parse(match.group(1)!);
+      final int end = int.parse(match.group(2)!);
+      return (start: start, end: end < start ? start : end);
+    }
+    final int? single = int.tryParse(RegExp(r'\d+').firstMatch(raw)?.group(0) ?? '');
+    final int value = (single ?? 1).clamp(1, 11).toInt();
+    return (start: value, end: value);
   }
 
   List<JwglTimetableCourse> _parseTimetableCourses(List<dynamic> decoded) {
@@ -445,6 +796,150 @@ class JwglService {
     }
     return courses;
   }
+
+  // ---------------------------------------------------------------- 培养方案
+
+  Future<String> fetchTrainingPlan({required bool onCampus}) async {
+    final String base = await _baseUrl(onCampus: onCampus);
+    final List<String> candidates = <String>[];
+
+    // 教务首页左侧菜单里就有「培养方案」的真实地址，优先按菜单找，
+    // 不同学校、不同版本的正方路径并不一致，写死路径经常读不到。
+    try {
+      candidates.addAll(await _discoverMenuUrls(base, '培养方案'));
+    } catch (_) {
+      // 菜单读取失败时继续尝试常见地址。
+    }
+    candidates.add('$base/jwglxt/pyfa/pyfa_cxXsPyfa.html?gnmkdm=N1051');
+    candidates.add('$base/jwglxt/pyfa/pyfa_cxXsPyfaIndex.html?gnmkdm=N1051');
+    candidates.add('$base/jwglxt/pyfa/pyfa_cxXsPyfaIndex.html');
+    candidates.add('$base$profilePath');
+
+    _TextResult last = const _TextResult();
+    for (final String url in _dedupe(candidates).take(4)) {
+      final _TextResult? result = await _extractTraining(url);
+      if (result == null) continue;
+      last = result;
+      if (result.text.isNotEmpty) return result.text;
+      if (result.title.contains('登录') ||
+          result.url.toLowerCase().contains('authserver')) {
+        break;
+      }
+    }
+
+    if (last.url.toLowerCase().contains('authserver') ||
+        last.title.contains('登录')) {
+      await clearBaseCache();
+      throw JwglException('教务登录已过期，请先回首页重新登录信息门户，再重试');
+    }
+    final List<String> lines = <String>['暂未获取到培养方案'];
+    if (last.title.isNotEmpty) lines.add('页面：${last.title}');
+    if (last.url.isNotEmpty) lines.add('地址：${_shortUrl(last.url)}');
+    lines.add('可能学校未向学生开放培养方案查询，或页面结构与其他学校不同');
+    throw JwglException(lines.join('\n'));
+  }
+
+  List<String> _dedupe(List<String> values) {
+    final List<String> out = <String>[];
+    for (final String value in values) {
+      if (value.isEmpty || out.contains(value)) continue;
+      out.add(value);
+    }
+    return out;
+  }
+
+  Future<List<String>> _discoverMenuUrls(String base, String keyword) async {
+    final List<String>? found = await runHeadlessPage<List<String>>(
+      url: '$base$menuPath',
+      timeout: const Duration(seconds: 45),
+      action: (InAppWebViewController controller) async {
+        final List<String> urls = <String>[];
+        for (int i = 0; i < 5; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 900));
+          final dynamic raw =
+              await controller.evaluateJavascript(source: _menuLinksJs);
+          if (raw is! String || raw.isEmpty) continue;
+          try {
+            final dynamic decoded = jsonDecode(raw);
+            if (decoded is List) {
+              for (final dynamic item in decoded) {
+                if (item is! Map) continue;
+                final String text = (item['t'] ?? '').toString();
+                final String href = (item['h'] ?? '').toString();
+                if (!text.contains(keyword)) continue;
+                if (!href.startsWith('http')) continue;
+                if (!href.toLowerCase().contains('jwglxt')) continue;
+                if (!urls.contains(href)) urls.add(href);
+              }
+            }
+          } catch (_) {
+            // ignore
+          }
+          if (urls.isNotEmpty) break;
+        }
+        return urls;
+      },
+    );
+    return found ?? <String>[];
+  }
+
+  Future<_TextResult?> _extractTraining(String url) async {
+    return runHeadlessPage<_TextResult>(
+      url: url,
+      timeout: const Duration(seconds: 55),
+      action: (InAppWebViewController controller) async {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        for (int i = 0; i < 3; i++) {
+          await controller.evaluateJavascript(source: _trainingTabJs);
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          await controller.evaluateJavascript(source: _trainingQueryJs);
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+        }
+
+        String currentUrl = url;
+        String currentTitle = '';
+        for (int i = 0; i < 10; i++) {
+          final (String, String) info = await _pageInfo(controller);
+          currentUrl = info.$1.isEmpty ? currentUrl : info.$1;
+          currentTitle = info.$2;
+
+          final Map<String, dynamic>? map = _decodeMap(
+            await controller.evaluateJavascript(source: _trainingTextJs),
+          );
+          final String text = (map?['text'] ?? '').toString().trim();
+          if (text.length > 20 &&
+              !text.contains('统一身份认证') &&
+              !text.contains('请登录')) {
+            return _TextResult(
+              text: text,
+              url: currentUrl,
+              title: currentTitle,
+            );
+          }
+
+          final dynamic frames = map?['frames'];
+          if (frames is List && frames.isNotEmpty) {
+            final String frame = frames.first.toString();
+            if (frame.startsWith('http') && frame != currentUrl) {
+              try {
+                await controller.loadUrl(
+                  urlRequest: URLRequest(url: WebUri(frame)),
+                );
+              } catch (_) {
+                // ignore
+              }
+              await Future<void>.delayed(const Duration(seconds: 2));
+              continue;
+            }
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+        }
+        return _TextResult(url: currentUrl, title: currentTitle);
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------- 解析工具
 
   ({DateTime? start, DateTime? end}) _parseExamTime(String text) {
     final RegExpMatch? match = RegExp(
@@ -477,7 +972,11 @@ class JwglService {
 
   List<int> _parseWeeks(String raw) {
     final Set<int> weeks = <int>{};
-    for (String token in raw.split(RegExp(r'[,，、\s]+'))) {
+    if (raw.isEmpty) return <int>[];
+    final String cleaned = raw
+        .replaceAll(RegExp(r'[（(][^）)]*[）)]'), ' ')
+        .replaceAll(RegExp(r'[^0-9,\-，、\s]'), ' ');
+    for (String token in cleaned.split(RegExp(r'[,，、\s]+'))) {
       token = token.trim();
       if (token.isEmpty) continue;
       if (token.contains('-')) {
@@ -499,6 +998,7 @@ class JwglService {
 
   Future<void> clearBaseCache() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_baseKey);
+    await prefs.remove(_cacheKey(true));
+    await prefs.remove(_cacheKey(false));
   }
 }

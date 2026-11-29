@@ -438,9 +438,9 @@ class PortalService {
 
   static bool _isServiceUrl(String url) {
     if (url.isEmpty || url.endsWith('404.html')) return false;
-    return url.contains('/http/webvpn') ||
-        url.contains('casb.njit.edu.cn') ||
-        url.contains('jwglxt');
+    // 只认真正进入教务系统的地址。CAS / WebVPN 的登录页也带 casb.njit.edu.cn，
+    // 以前会把登录页误当成业务地址缓存下来，导致后续一直读不到教务数据。
+    return url.toLowerCase().contains('/jwglxt');
   }
 
   static Future<String?> _waitForNavigation(

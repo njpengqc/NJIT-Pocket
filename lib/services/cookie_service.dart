@@ -29,6 +29,15 @@ class CookieService {
     }
   }
 
+  /// 当前连接的 WiFi 名称；未连 WiFi 或系统隐藏 SSID 时返回空串。
+  static Future<String> wifiSsid() async {
+    try {
+      return await _channel.invokeMethod<String>('wifiSsid') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   static Future<void> clearLoginData() async {
     await CookieManager.instance().deleteAllCookies();
     await WebStorageManager.instance().deleteAllData();

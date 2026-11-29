@@ -116,7 +116,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   FilledButton(
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<bool>(
-                        builder: (_) => const LoginPage(),
+                        builder: (_) => LoginPage(
+                          intranet: context.read<NetworkController>().onCampus,
+                        ),
                       ),
                     ),
                     style: FilledButton.styleFrom(
@@ -161,7 +163,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   TextButton(
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<bool>(
-                        builder: (_) => const LoginPage(),
+                        builder: (_) => LoginPage(
+                          intranet: context.read<NetworkController>().onCampus,
+                        ),
                       ),
                     ),
                     child: const Text('重新登录', style: TextStyle(fontSize: 11)),
@@ -280,7 +284,11 @@ class _ProfilePageState extends State<ProfilePage> {
     final AuthController auth = context.read<AuthController>();
     if (!auth.isLoggedIn) {
       final bool? ok = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+        MaterialPageRoute<bool>(
+          builder: (_) => LoginPage(
+            intranet: context.read<NetworkController>().onCampus,
+          ),
+        ),
       );
       if (!mounted || ok != true) return;
     }

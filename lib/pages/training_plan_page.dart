@@ -27,7 +27,11 @@ class _TrainingPlanPageState extends State<TrainingPlanPage> {
     final AuthController auth = context.read<AuthController>();
     if (!auth.isLoggedIn) {
       final bool? ok = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(builder: (_) => const LoginPage()),
+        MaterialPageRoute<bool>(
+          builder: (_) => LoginPage(
+            intranet: context.read<NetworkController>().onCampus,
+          ),
+        ),
       );
       if (!mounted || ok != true) return;
     }
