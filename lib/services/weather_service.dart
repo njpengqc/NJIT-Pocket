@@ -92,13 +92,16 @@ class WeatherService {
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 
-  Future<String> _get(Uri uri) async {
+  Future<String> _get(Uri uri, {String? referer}) async {
     final HttpClient client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12);
     try {
       final HttpClientRequest request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, _ua);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (referer != null) {
+        request.headers.set(HttpHeaders.refererHeader, referer);
+      }
       final HttpClientResponse response =
           await request.close().timeout(const Duration(seconds: 15));
       if (response.statusCode != HttpStatus.ok) {
@@ -121,19 +124,28 @@ class WeatherService {
 
     WeatherData base;
     try {
-      base = await _fetchOpenMeteo(
+      base = await _fetchChinaWeather(
         lat,
         lon,
         const <String>[],
         deviceLocation,
       );
     } catch (_) {
-      base = await _fetchWttr(
-        lat,
-        lon,
-        const <String>[],
-        deviceLocation,
-      );
+      try {
+        base = await _fetchOpenMeteo(
+          lat,
+          lon,
+          const <String>[],
+          deviceLocation,
+        );
+      } catch (_) {
+        base = await _fetchWttr(
+          lat,
+          lon,
+          const <String>[],
+          deviceLocation,
+        );
+      }
     }
 
     final List<String> alerts = await alertsFuture.timeout(
@@ -149,6 +161,47 @@ class WeatherService {
       alerts: alerts,
       updatedAt: base.updatedAt,
       deviceLocation: base.deviceLocation,
+    );
+  }
+
+  Future<WeatherData> _fetchChinaWeather(
+    double lat,
+    double lon,
+    List<String> alerts,
+    bool deviceLocation,
+  ) async {
+    if (deviceLocation &&
+        ((lat - defaultLatitude).abs() > 0.25 ||
+            (lon - defaultLongitude).abs() > 0.25)) {
+      throw const FormatException('位置不在南京');
+    }
+
+    final String body = await _get(
+      Uri.parse('https://d1.weather.com.cn/sk_2d/101190101.html'),
+      referer: 'https://www.weather.com.cn/',
+    );
+    final int start = body.indexOf('{');
+    final int end = body.lastIndexOf('}');
+    if (start < 0 || end <= start) throw const FormatException();
+    final dynamic decoded = jsonDecode(body.substring(start, end + 1));
+    if (decoded is! Map<String, dynamic>) throw const FormatException();
+
+    final double temperature =
+        double.tryParse(decoded['temp']?.toString() ?? '') ?? 0;
+    final String weather = (decoded['weather'] ?? '天气').toString();
+    final String wind = <String>[
+      (decoded['WD'] ?? '').toString(),
+      (decoded['WS'] ?? '').toString(),
+    ].where((String part) => part.isNotEmpty).join(' ');
+
+    return WeatherData(
+      temperature: temperature,
+      feelsLike: temperature,
+      description: wind.isEmpty ? weather : '$weather · $wind',
+      city: deviceLocation ? '当前位置' : defaultCity,
+      alerts: alerts,
+      updatedAt: DateTime.now(),
+      deviceLocation: deviceLocation,
     );
   }
 
