@@ -8,6 +8,7 @@ import '../models/site.dart';
 import '../services/portal_service.dart';
 import '../services/weather_service.dart';
 import '../state/auth_controller.dart';
+import '../state/jwgl_controller.dart';
 import '../state/network_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/weather_controller.dart';
@@ -15,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../widgets/site_card.dart';
 import 'calendar_page.dart';
 import 'chsi_page.dart';
+import 'jwgl_login_page.dart';
 import 'login_page.dart';
 import 'notice_page.dart';
 import 'settings_page.dart';
@@ -115,54 +117,20 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 校内直连；校外先从信息门户里取回 WebVPN 生成的地址。
+  /// 教务系统统一从这里进入：先打开学校教务页面，用户完成一次登录后，
+  /// 课表 / 学籍 / 培养方案都复用同一个会话。
   Future<void> _openJwgl(Site site) async {
-    final NavigatorState navigator = Navigator.of(context);
-    final NetworkController network = context.read<NetworkController>();
-    final AuthController auth = context.read<AuthController>();
-    final bool onCampus = network.onCampus;
-
-    final bool loggedIn = onCampus
-        ? auth.isIntranetLoggedIn
-        : auth.isExternalLoggedIn;
-    if (!loggedIn) {
-      final bool? ok = await navigator.push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => LoginPage(
-            intranet: onCampus,
-            autoSubmit: true,
-          ),
-        ),
-      );
-      if (!mounted || ok != true) return;
-    }
-
-    if (!mounted) return;
-    final ({String? url, bool cancelled}) result =
-        await _resolveWithDialog('教务');
-    if (!mounted || result.cancelled) return;
-
-    if (result.url == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            onCampus
-                ? '未能自动进入教务系统，已打开信息门户，请手动点击「教务系统」'
-                : '未能自动获取教务系统入口，已打开信息门户，请手动点击「教务系统」',
-          ),
-        ),
-      );
-    }
-
-    navigator.push(
-      _route(
-        WebPage(
-          site: site,
-          overrideUrl:
-              result.url ?? PortalService.portalUrlFor(onCampus),
-        ),
+    final bool onCampus = context.read<NetworkController>().onCampus;
+    final bool? loggedIn = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => JwglLoginPage(onCampus: onCampus),
       ),
     );
+    if (!mounted || loggedIn != true) return;
+    context.read<JwglController>().loadProfile(
+          onCampus: onCampus,
+          force: true,
+        );
   }
 
   /// 显示一个可取消的"正在获取入口"对话框；返回 null 表示用户取消。
