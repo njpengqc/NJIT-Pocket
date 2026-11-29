@@ -24,6 +24,7 @@ class AuthController extends ChangeNotifier {
   PortalLoginSession? _session;
   bool _intranetLoggedIn = false;
   bool _externalLoggedIn = false;
+  bool _sessionExpired = false;
   bool _disposed = false;
 
   AuthStatus get status => _status;
@@ -39,6 +40,8 @@ class AuthController extends ChangeNotifier {
   bool get isIntranetLoggedIn => _intranetLoggedIn;
 
   bool get isExternalLoggedIn => _externalLoggedIn;
+
+  bool get sessionExpired => _sessionExpired;
 
   bool get isBusy => _busy;
 
@@ -96,15 +99,27 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<bool> checkSession() async {
+    final bool wasLoggedIn = _status == AuthStatus.loggedIn;
     _busy = true;
     _notify();
-    final bool ok = await PortalService.instance.isLoggedIn();
+    final bool ok = await PortalService.instance.isLoggedIn(
+      intranet: _intranetLoggedIn,
+    );
     if (ok) {
       await _session?.dispose();
       _session = null;
       _captcha = null;
     }
     _status = ok ? AuthStatus.loggedIn : AuthStatus.loggedOut;
+    if (ok) {
+      _sessionExpired = false;
+      _message = null;
+    } else if (wasLoggedIn) {
+      _sessionExpired = true;
+      _intranetLoggedIn = false;
+      _externalLoggedIn = false;
+      _message = '登录已过期，请重新登录';
+    }
     _busy = false;
     _notify();
     return ok;
@@ -215,6 +230,7 @@ class AuthController extends ChangeNotifier {
   void markLoggedIn({String? username}) {
     _status = AuthStatus.loggedIn;
     _externalLoggedIn = true;
+    _sessionExpired = false;
     _message = null;
     if (username != null && username.isNotEmpty) {
       _username = username;
@@ -240,6 +256,7 @@ class AuthController extends ChangeNotifier {
     _status = AuthStatus.loggedOut;
     _intranetLoggedIn = false;
     _externalLoggedIn = false;
+    _sessionExpired = false;
     _username = null;
     _message = '已退出登录';
     _notify();
@@ -258,6 +275,7 @@ class AuthController extends ChangeNotifier {
     _status = AuthStatus.loggedIn;
     _intranetLoggedIn = intranet;
     _externalLoggedIn = !intranet;
+    _sessionExpired = false;
     _username = username;
     _message = null;
     if (remember) await CredentialStore.save(username, password);

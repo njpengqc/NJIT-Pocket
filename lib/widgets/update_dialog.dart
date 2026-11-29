@@ -5,7 +5,9 @@ import '../services/launcher_service.dart';
 import '../services/update_service.dart';
 
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key});
+  const UpdateDialog({super.key, this.includePrerelease = false});
+
+  final bool includePrerelease;
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -33,7 +35,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _mirrors = <MirrorResult>[];
     });
 
-    final UpdateInfo? info = await UpdateService.instance.fetchLatest();
+    final UpdateInfo? info = await UpdateService.instance.fetchLatest(
+      includePrerelease: widget.includePrerelease,
+    );
     if (!mounted) return;
     if (info == null) {
       setState(() {

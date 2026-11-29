@@ -20,6 +20,7 @@ class _VpnPageState extends State<VpnPage> {
   static const String _downloadUrl =
       'https://ensdp.njit.edu.cn/enlink/static/download/index.html';
   static const List<String> _packages = <String>[
+    'com.sangfor.enapp',
     'com.sangfor.enagent',
     'com.sangfor.vpn.client.phone',
     'com.sangfor.easyconnect',
@@ -59,7 +60,7 @@ class _VpnPageState extends State<VpnPage> {
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('未安装 EnAgent 客户端，请先下载安装')),
+      const SnackBar(content: Text('未安装 EnAPP 客户端，请先下载安装')),
     );
   }
 
@@ -126,6 +127,46 @@ class _VpnPageState extends State<VpnPage> {
                     fontSize: 11.5,
                     height: 1.6,
                   ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withOpacity(0.35)),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => LauncherService.copy(
+                        context,
+                        'ensdp.njit.edu.cn',
+                        message: '服务器地址已复制',
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 13),
+                      label: const Text(
+                        '复制服务器',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withOpacity(0.35)),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => LauncherService.copy(
+                        context,
+                        '443',
+                        message: '端口已复制',
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 13),
+                      label: const Text(
+                        '复制端口',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -212,10 +253,10 @@ class _VpnPageState extends State<VpnPage> {
               border: Border.all(color: AppTheme.borderColor(context)),
             ),
             child: Text(
-              '1. 下载并安装学校 EnAgent 客户端；\n'
+              '1. 下载并安装学校 EnAPP 客户端；\n'
               '2. 在客户端中填写服务器 ensdp.njit.edu.cn、端口 443；\n'
               '3. 使用信息门户账号登录，连接成功后返回本页会显示「VPN 已连接」。\n\n'
-              '受学校客户端限制，VPN 隧道由 EnAgent 建立；本页负责账号准备、客户端启动与连接状态检测。',
+              '受学校客户端限制，VPN 隧道由 EnAPP 建立；本页负责账号准备、客户端启动与连接状态检测。',
               style: theme.textTheme.bodySmall?.copyWith(
                 fontSize: 11,
                 height: 1.7,
@@ -227,13 +268,13 @@ class _VpnPageState extends State<VpnPage> {
           FilledButton.icon(
             onPressed: _openClient,
             icon: const Icon(Icons.open_in_new_rounded, size: 18),
-            label: const Text('打开 EnAgent'),
+            label: const Text('打开 EnAPP'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => LauncherService.openExternal(_downloadUrl),
             icon: const Icon(Icons.download_rounded, size: 18),
-            label: const Text('下载 EnAgent 客户端'),
+            label: const Text('下载 EnAPP 客户端'),
           ),
         ],
       ),

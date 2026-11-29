@@ -21,15 +21,6 @@ class ProfilePage extends StatelessWidget {
           '我的',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
-        actions: <Widget>[
-          IconButton(
-            tooltip: '设置',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-            ),
-            icon: const Icon(Icons.settings_rounded, size: 21),
-          ),
-        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
@@ -82,9 +73,11 @@ class ProfilePage extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        auth.isLoggedIn
-                            ? '信息门户已登录 · 学号 / 账号'
-                            : '登录后可同步教务与个人信息',
+                        auth.sessionExpired
+                            ? '登录已过期，请重新登录信息门户'
+                            : auth.isLoggedIn
+                                ? '信息门户已登录 · 学号 / 账号'
+                                : '登录后可同步教务与个人信息',
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.76),
                           fontSize: 11,
@@ -111,6 +104,47 @@ class ProfilePage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
+          if (auth.sessionExpired) ...<Widget>[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626).withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFDC2626).withOpacity(0.25),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 17,
+                    color: Color(0xFFDC2626),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      '登录已过期，请重新登录以继续使用教务与报修。',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.45,
+                        color: Color(0xFFB91C1C),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const LoginPage(),
+                      ),
+                    ),
+                    child: const Text('重新登录', style: TextStyle(fontSize: 11)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: <Widget>[
               Text(

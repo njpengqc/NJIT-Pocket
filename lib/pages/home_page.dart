@@ -538,15 +538,6 @@ class _Header extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: onOpenSettings,
-                    tooltip: '设置',
-                    icon: const Icon(
-                      Icons.settings_rounded,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                  ),
                 ],
               ),
               const SizedBox(height: 22),

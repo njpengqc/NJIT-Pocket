@@ -11,6 +11,7 @@ import '../state/settings_controller.dart';
 import '../state/weather_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/update_dialog.dart';
+import 'changelog_page.dart';
 import 'login_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -250,15 +251,30 @@ class SettingsPage extends StatelessWidget {
           const _Card(child: _CacheTile()),
           const _SectionTitle('更新'),
           _Card(
-            child: ListTile(
-              leading: const Icon(Icons.system_update_alt_rounded),
-              title: const Text('检查更新', style: TextStyle(fontSize: 14.5)),
-              subtitle: Text(
-                'v${AppInfo.version} (${AppInfo.channel})',
-                style: const TextStyle(fontSize: 11.5, height: 1.4),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-              onTap: () => _checkUpdate(context),
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.system_update_alt_rounded),
+                  title: const Text('检查更新', style: TextStyle(fontSize: 14.5)),
+                  subtitle: Text(
+                    'v${AppInfo.version} (${AppInfo.channel})',
+                    style: const TextStyle(fontSize: 11.5, height: 1.4),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                  onTap: () => _checkUpdate(context),
+                ),
+                const Divider(indent: 16, endIndent: 16, height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.science_outlined),
+                  title: const Text('接收预览版更新', style: TextStyle(fontSize: 14.5)),
+                  subtitle: const Text(
+                    '开启后可检查 1.0.1 等 Pre-release 版本',
+                    style: TextStyle(fontSize: 11.5, height: 1.4),
+                  ),
+                  value: settings.previewUpdates,
+                  onChanged: (bool value) => settings.setPreviewUpdates(value),
+                ),
+              ],
             ),
           ),
           const _SectionTitle('关于'),
@@ -274,6 +290,27 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
                 const Divider(indent: 16, endIndent: 16, height: 1),
+                ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text('更新日志', style: TextStyle(fontSize: 14.5)),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ChangelogPage(),
+                    ),
+                  ),
+                ),
+                const Divider(indent: 16, endIndent: 16, height: 1),
+                ListTile(
+                  leading: const Icon(Icons.feedback_outlined),
+                  title: const Text('使用反馈', style: TextStyle(fontSize: 14.5)),
+                  subtitle: const Text(
+                    'GitHub Issues 或邮件联系作者',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                  onTap: () => _showFeedback(context),
+                ),
                 ListTile(
                   leading: const Icon(Icons.shield_outlined),
                   title: const Text('免责声明', style: TextStyle(fontSize: 14.5)),
@@ -336,9 +373,54 @@ class SettingsPage extends StatelessWidget {
   }
 
   void _checkUpdate(BuildContext context) {
+    final bool preview = context.read<SettingsController>().previewUpdates;
     showDialog<void>(
       context: context,
-      builder: (_) => const UpdateDialog(),
+      builder: (_) => UpdateDialog(includePrerelease: preview),
+    );
+  }
+
+  void _showFeedback(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('在 GitHub 提交 Issue'),
+                subtitle: const Text(
+                  '适合功能建议与可复现的问题',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  LauncherService.openExternal(
+                    'https://github.com/njpengqc/NJIT-Pocket/issues/new',
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.mail_outline_rounded),
+                title: const Text('发送邮件'),
+                subtitle: const Text(
+                  'njpengyo@qq.com',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  LauncherService.openExternal(
+                    'mailto:njpengyo@qq.com?subject=NJIT%20Pocket%20%E5%8F%8D%E9%A6%88',
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

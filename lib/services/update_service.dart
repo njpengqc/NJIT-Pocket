@@ -35,8 +35,8 @@ class UpdateService {
 
   static final UpdateService instance = UpdateService._();
 
-  static const String _api =
-      'https://api.github.com/repos/njpengqc/NJIT-Pocket/releases/latest';
+  static const String _releasesApi =
+      'https://api.github.com/repos/njpengqc/NJIT-Pocket/releases?per_page=30';
 
   static const List<(String, String)> _mirrors = <(String, String)>[
     ('官方 GitHub', ''),
@@ -49,11 +49,12 @@ class UpdateService {
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 
-  Future<UpdateInfo?> fetchLatest() async {
+  Future<UpdateInfo?> fetchLatest({bool includePrerelease = false}) async {
     final HttpClient client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8);
     try {
-      final HttpClientRequest request = await client.getUrl(Uri.parse(_api));
+      final HttpClientRequest request =
+          await client.getUrl(Uri.parse(_releasesApi));
       request.headers.set(HttpHeaders.userAgentHeader, _ua);
       request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
       final HttpClientResponse response =
@@ -61,34 +62,44 @@ class UpdateService {
       if (response.statusCode != HttpStatus.ok) return null;
       final dynamic decoded =
           jsonDecode(await response.transform(utf8.decoder).join());
-      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded is! List) return null;
 
-      String? apkUrl;
-      final dynamic assets = decoded['assets'];
-      if (assets is List) {
-        for (final dynamic asset in assets) {
-          if (asset is! Map) continue;
-          final String name = (asset['name'] ?? '').toString();
-          if (name.toLowerCase().endsWith('.apk')) {
-            apkUrl = (asset['browser_download_url'] ?? '').toString();
-            if (apkUrl.isNotEmpty) break;
-          }
-        }
+      for (final dynamic raw in decoded) {
+        if (raw is! Map) continue;
+        if (raw['draft'] == true) continue;
+        if (!includePrerelease && raw['prerelease'] == true) continue;
+        return _parseRelease(raw.cast<String, dynamic>());
       }
-
-      return UpdateInfo(
-        version: (decoded['tag_name'] ?? decoded['name'] ?? '')
-            .toString()
-            .replaceFirst(RegExp(r'^[vV]'), ''),
-        notes: (decoded['body'] ?? '').toString(),
-        pageUrl: (decoded['html_url'] ?? '').toString(),
-        apkUrl: apkUrl,
-      );
+      return null;
     } catch (_) {
       return null;
     } finally {
       client.close(force: true);
     }
+  }
+
+  UpdateInfo _parseRelease(Map<String, dynamic> decoded) {
+    String? apkUrl;
+    final dynamic assets = decoded['assets'];
+    if (assets is List) {
+      for (final dynamic asset in assets) {
+        if (asset is! Map) continue;
+        final String name = (asset['name'] ?? '').toString();
+        if (name.toLowerCase().endsWith('.apk')) {
+          apkUrl = (asset['browser_download_url'] ?? '').toString();
+          if (apkUrl.isNotEmpty) break;
+        }
+      }
+    }
+
+    return UpdateInfo(
+      version: (decoded['tag_name'] ?? decoded['name'] ?? '')
+          .toString()
+          .replaceFirst(RegExp(r'^[vV]'), ''),
+      notes: (decoded['body'] ?? '').toString(),
+      pageUrl: (decoded['html_url'] ?? '').toString(),
+      apkUrl: apkUrl,
+    );
   }
 
   bool isNewer(String latest, String current) {

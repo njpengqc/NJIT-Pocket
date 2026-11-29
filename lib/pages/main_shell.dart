@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../state/auth_controller.dart';
 import 'home_page.dart';
 import 'info_page.dart';
 import 'profile_page.dart';
@@ -26,10 +28,16 @@ class _MainShellState extends State<MainShell> {
   void _select(int index) {
     if (_index == index) return;
     setState(() => _index = index);
+    if (index == 3) {
+      final AuthController auth = context.read<AuthController>();
+      if (auth.isLoggedIn && !auth.isBusy) auth.checkSession();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final AuthController auth = context.watch<AuthController>();
+    final bool showLoginBadge = !auth.isLoggedIn;
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
       bottomNavigationBar: NavigationBar(
@@ -37,26 +45,34 @@ class _MainShellState extends State<MainShell> {
         onDestinationSelected: _select,
         height: 66,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
+        destinations: <NavigationDestination>[
+          const NavigationDestination(
             icon: Icon(Icons.grid_view_rounded),
             selectedIcon: Icon(Icons.grid_view_rounded),
             label: '入口',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
             selectedIcon: Icon(Icons.calendar_month_rounded),
             label: '课表',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.notifications_none_rounded),
             selectedIcon: Icon(Icons.notifications_rounded),
             label: '信息',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: '我的',
+            icon: Badge(
+              isLabelVisible: showLoginBadge,
+              smallSize: 8,
+              child: const Icon(Icons.person_outline_rounded),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: showLoginBadge,
+              smallSize: 8,
+              child: const Icon(Icons.person_rounded),
+            ),
+            label: auth.sessionExpired ? '我的 • 已过期' : '我的',
           ),
         ],
       ),

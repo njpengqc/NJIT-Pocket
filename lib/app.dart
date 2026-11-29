@@ -74,6 +74,12 @@ class _NjitPocketAppState extends State<NjitPocketApp>
       // 让 WebView 把 Cookie 落盘，避免被系统杀掉后登录态丢失。
       CookieService.flush();
     }
+    if (state == AppLifecycleState.resumed && mounted) {
+      final AuthController auth = context.read<AuthController>();
+      if (auth.isLoggedIn && !auth.isBusy) {
+        auth.checkSession();
+      }
+    }
   }
 
   @override

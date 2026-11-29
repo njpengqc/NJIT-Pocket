@@ -27,16 +27,15 @@ class _TimetablePageState extends State<TimetablePage> {
   static const List<String> _sectionTimes = <String>[
     '08:00-08:45',
     '08:55-09:40',
-    '10:00-10:45',
-    '10:55-11:40',
-    '14:00-14:45',
-    '14:55-15:40',
-    '16:00-16:45',
-    '16:55-17:40',
+    '10:10-10:55',
+    '11:05-11:50',
+    '13:40-14:25',
+    '14:35-15:20',
+    '15:40-16:25',
+    '16:35-17:20',
     '18:30-19:15',
     '19:25-20:10',
-    '20:30-21:15',
-    '21:25-22:10',
+    '20:20-21:05',
   ];
 
   TimetableData? _data;
@@ -297,37 +296,48 @@ class _TimetablePageState extends State<TimetablePage> {
             ],
           ),
         ),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 10),
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.cardColor(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.borderColor(context)),
-          ),
-          child: Row(
-            children: <Widget>[
-              const SizedBox(width: 34),
-              for (final String day in _dayNames)
-                Expanded(
-                  child: Text(
-                    day,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
         const SizedBox(height: 4),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
-            child: _buildGrid(courses),
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: 46 + _dayNames.length * 64,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+                child: Column(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: AppTheme.cardColor(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.borderColor(context)),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const SizedBox(width: 46),
+                          for (final String day in _dayNames)
+                            SizedBox(
+                              width: 64,
+                              child: Text(
+                                day,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    _buildGrid(courses),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -335,14 +345,14 @@ class _TimetablePageState extends State<TimetablePage> {
   }
 
   Widget _buildGrid(List<Course> courses) {
-    const double rowHeight = 58;
+    const double rowHeight = 68;
     final ThemeData theme = Theme.of(context);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SizedBox(
-          width: 34,
+          width: 46,
           child: Column(
             children: <Widget>[
               for (int i = 0; i < _sectionTimes.length; i++)
@@ -354,18 +364,18 @@ class _TimetablePageState extends State<TimetablePage> {
                       Text(
                         '${i + 1}',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         _sectionTimes[i].split('-').first,
                         style: TextStyle(
-                          fontSize: 6.5,
+                          fontSize: 8,
                           color: theme.colorScheme.onSurfaceVariant
-                              .withOpacity(0.7),
+                              .withOpacity(0.75),
                         ),
                       ),
                     ],
@@ -375,10 +385,10 @@ class _TimetablePageState extends State<TimetablePage> {
           ),
         ),
         for (int day = 1; day <= 7; day++)
-          Expanded(
-            child: SizedBox(
-              height: rowHeight * _sectionTimes.length,
-              child: Stack(
+          SizedBox(
+            width: 64,
+            height: rowHeight * _sectionTimes.length,
+            child: Stack(
                 children: <Widget>[
                   for (int i = 0; i < _sectionTimes.length; i++)
                     Positioned(
@@ -414,7 +424,6 @@ class _TimetablePageState extends State<TimetablePage> {
                 ],
               ),
             ),
-          ),
       ],
     );
   }
@@ -517,10 +526,10 @@ class _CourseBlock extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(3),
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
           color: color.withOpacity(0.16),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(7),
           border: Border.all(color: color.withOpacity(0.45), width: 0.8),
         ),
         child: Column(
@@ -531,8 +540,8 @@ class _CourseBlock extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 7.5,
-                height: 1.25,
+                fontSize: 9.5,
+                height: 1.28,
                 fontWeight: FontWeight.w600,
                 color: color,
               ),
@@ -544,7 +553,7 @@ class _CourseBlock extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 6.5,
+                  fontSize: 8,
                   height: 1.3,
                   color: color.withOpacity(0.85),
                 ),

@@ -192,8 +192,8 @@ class TimetableService {
           (item['startSection'] as num?)?.toInt() ?? 1;
       final int end =
           (item['endSection'] as num?)?.toInt() ?? start;
-      final int startSection = start.clamp(1, 12).toInt();
-      final int endSection = end.clamp(startSection, 12).toInt();
+      final int startSection = start.clamp(1, 11).toInt();
+      final int endSection = end.clamp(startSection, 11).toInt();
 
       List<int> weeks = <int>[];
       final dynamic selected = item['selectedWeeks'] ?? item['weeks'];

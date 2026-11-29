@@ -28,6 +28,7 @@ class _CalendarPageState extends State<CalendarPage> {
   CalendarEntry? _selected;
   List<String> _images = <String>[];
   int _page = 0;
+  bool _zoomed = false;
   int _loadToken = 0;
   bool _saving = false;
 
@@ -77,6 +78,7 @@ class _CalendarPageState extends State<CalendarPage> {
       _selected = entry;
       _images = <String>[];
       _page = 0;
+      _zoomed = false;
       _loadingImages = true;
       _error = null;
     });
@@ -363,8 +365,14 @@ class _CalendarPageState extends State<CalendarPage> {
       children: <Widget>[
         Expanded(
           child: PageView.builder(
+            physics: _zoomed
+                ? const NeverScrollableScrollPhysics()
+                : const PageScrollPhysics(),
             itemCount: _images.length,
-            onPageChanged: (int index) => setState(() => _page = index),
+            onPageChanged: (int index) => setState(() {
+              _page = index;
+              _zoomed = false;
+            }),
             itemBuilder: (BuildContext context, int index) {
               return Padding(
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
@@ -375,6 +383,11 @@ class _CalendarPageState extends State<CalendarPage> {
                     child: _ZoomableImage(
                       key: ValueKey<String>(_images[index]),
                       url: _images[index],
+                      onZoomChanged: (bool zoomed) {
+                        if (mounted && zoomed != _zoomed) {
+                          setState(() => _zoomed = zoomed);
+                        }
+                      },
                     ),
                   ),
                 ),
@@ -417,9 +430,14 @@ class _CalendarPageState extends State<CalendarPage> {
 }
 
 class _ZoomableImage extends StatefulWidget {
-  const _ZoomableImage({super.key, required this.url});
+  const _ZoomableImage({
+    super.key,
+    required this.url,
+    required this.onZoomChanged,
+  });
 
   final String url;
+  final ValueChanged<bool> onZoomChanged;
 
   @override
   State<_ZoomableImage> createState() => _ZoomableImageState();
@@ -435,10 +453,17 @@ class _ZoomableImageState extends State<_ZoomableImage> {
   void initState() {
     super.initState();
     _future = CalendarService.instance.loadImageBytes(widget.url);
+    _controller.addListener(_handleTransform);
+  }
+
+  void _handleTransform() {
+    final bool zoomed = _controller.value.getMaxScaleOnAxis() > 1.01;
+    widget.onZoomChanged(zoomed);
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_handleTransform);
     _controller.dispose();
     super.dispose();
   }
