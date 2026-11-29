@@ -6,6 +6,7 @@ import '../state/jwgl_controller.dart';
 import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
+import 'jwgl_login_page.dart';
 import 'settings_page.dart';
 import 'training_plan_page.dart';
 
@@ -243,6 +244,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
             ),
+          if (jwgl.profileError?.contains('教务登录') == true)
+            TextButton.icon(
+              onPressed: _openJwglLogin,
+              icon: const Icon(Icons.login_rounded, size: 17),
+              label: const Text('登录教务系统'),
+            ),
           const SizedBox(height: 10),
           _LinkTile(
             icon: Icons.description_outlined,
@@ -294,6 +301,20 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     await context.read<JwglController>().loadProfile(
           onCampus: context.read<NetworkController>().onCampus,
+          force: true,
+        );
+  }
+
+  Future<void> _openJwglLogin() async {
+    final bool onCampus = context.read<NetworkController>().onCampus;
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => JwglLoginPage(onCampus: onCampus),
+      ),
+    );
+    if (!mounted || ok != true) return;
+    await context.read<JwglController>().loadProfile(
+          onCampus: onCampus,
           force: true,
         );
   }

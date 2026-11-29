@@ -6,6 +6,7 @@ import '../state/jwgl_controller.dart';
 import '../state/network_controller.dart';
 import '../theme/app_theme.dart';
 import 'login_page.dart';
+import 'jwgl_login_page.dart';
 
 class TrainingPlanPage extends StatefulWidget {
   const TrainingPlanPage({super.key});
@@ -38,6 +39,17 @@ class _TrainingPlanPageState extends State<TrainingPlanPage> {
     await context.read<JwglController>().loadTrainingPlan(
           onCampus: context.read<NetworkController>().onCampus,
         );
+  }
+
+  Future<void> _openJwglLogin() async {
+    final bool onCampus = context.read<NetworkController>().onCampus;
+    final bool? ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => JwglLoginPage(onCampus: onCampus),
+      ),
+    );
+    if (!mounted || ok != true) return;
+    await context.read<JwglController>().loadTrainingPlan(onCampus: onCampus);
   }
 
   @override
@@ -82,6 +94,12 @@ class _TrainingPlanPageState extends State<TrainingPlanPage> {
                       onPressed: _load,
                       child: const Text('重新获取'),
                     ),
+                    if (jwgl.trainingError?.contains('教务登录') == true)
+                      TextButton.icon(
+                        onPressed: _openJwglLogin,
+                        icon: const Icon(Icons.login_rounded, size: 17),
+                        label: const Text('登录教务系统'),
+                      ),
                   ],
                 )
               : ListView(

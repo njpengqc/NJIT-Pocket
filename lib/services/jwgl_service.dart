@@ -1152,4 +1152,14 @@ JSON.stringify(window.__njitFetch || null)
     await prefs.remove(_cacheKey(true));
     await prefs.remove(_cacheKey(false));
   }
+
+  /// 从用户手动登录后的教务地址里缓存根地址。
+  Future<void> cacheBaseFromUrl(String url, {required bool onCampus}) async {
+    final int index = url.toLowerCase().indexOf('/jwglxt');
+    if (index <= 0) return;
+    final String base = url.substring(0, index);
+    if (!_usableBase(base, onCampus)) return;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_cacheKey(onCampus), base);
+  }
 }
