@@ -294,6 +294,19 @@ class _UpdateDialogState extends State<UpdateDialog> {
         ),
       ];
     }
+    if (_phase == _UpdatePhase.downloading) {
+      return <Widget>[
+        if (_downloadedPath != null && !_downloading)
+          TextButton(
+            onPressed: _install,
+            child: const Text('再次安装'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ];
+    }
     return <Widget>[
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
@@ -378,6 +391,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
         case 'missing':
           _downloadedPath = null;
           _installMessage = '安装包已被清理，请重新下载。';
+          break;
+        case 'permission':
+          _installMessage =
+              '请先在系统设置里允许「NJIT Pocket」安装应用，返回后点「再次安装」。';
           break;
         default:
           _installMessage = result.startsWith('failed:')

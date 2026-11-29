@@ -353,7 +353,77 @@ class PortalService {
     );
   }
 
-  /// 从门户首页模拟点击应用，再点「进入服务」，返回业务系统（WebVPN）地址。
+  static const String clickTextJs = r'''
+(function(text, exact){
+  function visible(el){
+    try{
+      var r = el.getBoundingClientRect();
+      var s = window.getComputedStyle(el);
+      return r.width > 2 && r.height > 2 && s.display !== 'none' &&
+        s.visibility !== 'hidden' && s.opacity !== '0';
+    }catch(e){ return false; }
+  }
+  var docs = [document];
+  for (var f = 0; f < window.frames.length; f++) {
+    try { docs.push(window.frames[f].document); } catch (e) {}
+  }
+  for (var d = 0; d < docs.length; d++) {
+    var doc = docs[d];
+    if (!doc) continue;
+    var nodes = doc.querySelectorAll('a,button,li,div,span,h5,p');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var value = (node.innerText || node.textContent || '').replace(/\s+/g, '');
+      if (!value || value.length > 12) continue;
+      var matched = exact ? value === text : value.indexOf(text) >= 0;
+      if (!matched || !visible(node)) continue;
+      try {
+        if (typeof node.click === 'function') {
+          node.click();
+        } else {
+          ['mousedown','mouseup','click'].forEach(function(name){
+            node.dispatchEvent(new MouseEvent(name, {
+              bubbles: true, cancelable: true, view: window
+            }));
+          });
+        }
+        return 'OK';
+      } catch (e) {}
+    }
+  }
+  return 'NO';
+})(__TEXT__, __EXACT__)
+''';
+
+  static const String serviceFramesJs = r'''
+(function(){
+  var out = [];
+  function add(url){
+    if (url && out.indexOf(url) < 0) out.push(url);
+  }
+  var docs = [document];
+  for (var f = 0; f < window.frames.length; f++) {
+    try {
+      add(window.frames[f].location.href);
+      docs.push(window.frames[f].document);
+    } catch (e) {}
+  }
+  for (var d = 0; d < docs.length; d++) {
+    if (!docs[d]) continue;
+    var frames = docs[d].querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      if (frames[i].src) add(frames[i].src);
+    }
+  }
+  return JSON.stringify(out);
+})()
+''';
+
+  /// 从门户进入某个应用，返回业务系统（教务 / WebVPN）的真实地址。
+  ///
+  /// 不能只靠固定的 appId：学校门户里的应用名可能是「教务系统新」，
+  /// appId 也会随门户升级变化。这里按「可用应用 → 教务服务 → 教务系统」
+  /// 的顺序模拟人工点击，并扫描同源 iframe 里的业务地址。
   Future<String?> launchApp(
     String appId, {
     bool intranet = false,
@@ -388,38 +458,43 @@ class PortalService {
 
     try {
       await headless.run();
-      await Future<void>.delayed(const Duration(milliseconds: 3000));
+      await Future<void>.delayed(const Duration(milliseconds: 2600));
       if (controller == null) return null;
 
-      final String clickTileJs =
-          "(function(id){var el=document.querySelector('[amp-appid=\"'+id+'\"]');"
-          "if(!el)return 'NO';var t=el.querySelector('h5')||el;"
-          "['mousedown','mouseup','click'].forEach(function(k){"
-          "t.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));"
-          "el.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));});"
-          "return 'OK';})(${jsonEncode(appId)})";
-      await evalString(controller!, clickTileJs);
-      await Future<void>.delayed(const Duration(milliseconds: 2500));
-
-      const String enterJs =
-          "(function(){var e=document.getElementById('ampDetailEnter');"
-          "if(e){e.click();return 'CLICKED';}"
-          "var n=document.querySelectorAll('div,button,a,span');"
-          "for(var i=0;i<n.length;i++){var t=(n[i].innerText||'').trim();"
-          "if(t==='进入服务'||t==='进入系统'){n[i].click();return 'CLICKED';}}"
-          "return 'NO';})()";
-
-      for (int i = 0; i < 25; i++) {
+      for (int i = 0; i < 38; i++) {
         if (captured.isCompleted) break;
-        await Future<void>.delayed(const Duration(milliseconds: 1000));
-        if (i % 3 == 0) {
-          await evalString(controller!, enterJs);
-        }
+
         final String current =
             (await controller!.getUrl())?.toString() ?? '';
-        if (_isServiceUrl(current) && !captured.isCompleted) {
+        if (_isServiceUrl(current)) {
           captured.complete(current);
+          break;
         }
+
+        // 先按门户首页的应用卡片尝试。
+        if (i < 6) {
+          await _clickAppId(controller!, appId);
+        }
+        // 首页没有卡片时，打开左侧「可用应用」。
+        if (i == 4) {
+          await _clickText(controller!, '可用应用', true);
+        }
+        if (i >= 5 && i <= 14) {
+          await _clickText(controller!, '教务服务', false);
+          await _clickText(controller!, '教务系统', false);
+        }
+        if (i >= 3) {
+          await _clickText(controller!, '进入服务', false);
+          await _clickText(controller!, '进入系统', false);
+        }
+
+        final String? frameUrl = await _serviceFrameUrl(controller!);
+        if (frameUrl != null) {
+          captured.complete(frameUrl);
+          break;
+        }
+
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       }
 
       if (!captured.isCompleted) return null;
@@ -434,6 +509,50 @@ class PortalService {
         // ignore
       }
     }
+  }
+
+  static Future<void> _clickText(
+    InAppWebViewController controller,
+    String text,
+    bool exact,
+  ) async {
+    final String js = clickTextJs
+        .replaceFirst('__TEXT__', jsonEncode(text))
+        .replaceFirst('__EXACT__', exact ? 'true' : 'false');
+    await evalString(controller, js);
+  }
+
+  static Future<void> _clickAppId(
+    InAppWebViewController controller,
+    String appId,
+  ) async {
+    final String js =
+        "(function(id){var el=document.querySelector('[amp-appid=\"'+id+'\"]');"
+        "if(!el)return 'NO';var t=el.querySelector('h5')||el;"
+        "['mousedown','mouseup','click'].forEach(function(k){"
+        "t.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));"
+        "el.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));});"
+        "return 'OK';})(${jsonEncode(appId)})";
+    await evalString(controller, js);
+  }
+
+  static Future<String?> _serviceFrameUrl(
+    InAppWebViewController controller,
+  ) async {
+    final String? raw = await evalString(controller, serviceFramesJs);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is List) {
+        for (final dynamic item in decoded) {
+          final String url = item.toString();
+          if (_isServiceUrl(url)) return url;
+        }
+      }
+    } catch (_) {
+      // ignore
+    }
+    return null;
   }
 
   static bool _isServiceUrl(String url) {

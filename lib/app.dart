@@ -44,8 +44,8 @@ class _NjitPocketAppState extends State<NjitPocketApp>
 
   Future<void> _bootstrap() async {
     final NetworkController network = context.read<NetworkController>();
-    final bool onCampus = await _ensureCampusNetwork(network);
-    if (!onCampus || !mounted) return;
+    final bool networkReady = await _ensureNetwork(network);
+    if (!networkReady || !mounted) return;
 
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final bool onboardingDone =
@@ -63,20 +63,25 @@ class _NjitPocketAppState extends State<NjitPocketApp>
     await _startMain();
   }
 
-  Future<bool> _ensureCampusNetwork(NetworkController network) async {
+  /// 启动时确认网络可用。
+  ///
+  /// 校园网直连；校外网络允许继续（教务等走 WebVPN），只有完全断网时才阻止。
+  Future<bool> _ensureNetwork(NetworkController network) async {
     while (mounted) {
       await network.refresh();
       if (!mounted) return false;
-      if (network.onCampus) return true;
+      if (network.status != CampusNetwork.offline) return true;
 
+      final BuildContext? dialogContext = _navigatorKey.currentContext;
+      if (dialogContext == null) return true;
       final bool? retry = await showDialog<bool>(
-        context: context,
+        context: dialogContext,
         barrierDismissible: false,
         builder: (BuildContext dialogContext) => AlertDialog(
-          title: const Text('需要校园网环境'),
+          title: const Text('网络不可用'),
           content: const Text(
-            'NJIT Pocket 首次启动需要连接学校校园网。'
-            '请连接 NJIT 校园网或学校 VPN 后点击「重新检测」。',
+            '当前无法连接学校服务器。请检查是否已联网；'
+            '校园网用户请连接 NJIT / NJIT-WiFi，校外用户可连接学校 VPN 后重试。',
             style: TextStyle(height: 1.6),
           ),
           actions: <Widget>[

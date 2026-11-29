@@ -2,12 +2,10 @@ package cn.edu.njit.pocket
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -118,38 +116,25 @@ class MainActivity : FlutterActivity() {
     private fun installApk(path: String): String {
         val file = File(path)
         if (!file.exists()) return "missing"
+        if (file.length() < 100 * 1024) return "missing"
 
-        return try {
-            val installer = packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(
-                PackageInstaller.SessionParams.MODE_FULL_INSTALL,
-            )
-            params.setAppPackageName(packageName)
-            params.setSize(file.length())
-            val sessionId = installer.createSession(params)
-            val session = installer.openSession(sessionId)
-            session.openWrite("base.apk", 0, file.length()).use { output ->
-                file.inputStream().use { input ->
-                    input.copyTo(output)
-                }
-            }
-            val intent = Intent(this, InstallResultReceiver::class.java)
-                .setAction(ACTION_INSTALL_RESULT)
-            val pendingIntent = PendingIntent.getBroadcast(
-                this,
-                sessionId,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            session.commit(pendingIntent.intentSender)
-            session.close()
-            "ok"
-        } catch (error: Exception) {
-            // 部分设备上 PackageInstaller 会静默失败，回退到系统安装 Intent。
-            installWithIntent(file)
+        // Android 8+ 需要用户先允许本应用「安装未知应用」。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            openInstallPermissionSettings()
+            return "permission"
         }
+
+        return installWithIntent(file)
     }
 
+    /**
+     * 直接用系统安装器打开 APK。
+     *
+     * 不再优先使用 PackageInstaller 会话：部分国产 ROM 上 commit 后不会弹出
+     * 安装界面，App 却会收到成功回调，用户就会一直卡在「已打开安装界面」。
+     */
     private fun installWithIntent(file: File): String {
         return try {
             val uri = FileProvider.getUriForFile(
@@ -169,6 +154,28 @@ class MainActivity : FlutterActivity() {
             "ok"
         } catch (error: Exception) {
             "failed:${error.message.orEmpty()}"
+        }
+    }
+
+    private fun openInstallPermissionSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (error: Exception) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Exception) {
+                // 系统设置无法打开时，Flutter 侧会提示改用浏览器下载。
+            }
         }
     }
 
