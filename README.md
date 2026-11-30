@@ -18,6 +18,18 @@
 > 学生开发的非官方客户端，与南京工程学院官方无关。所有页面与数据均来自学校官方系统，
 > 应用不收集、不上传个人信息。
 
+## 项目状态：已暂停开发
+
+社区已有同类校园客户端，功能重叠。为避免重复维护，**NJIT Pocket 暂停开发**，
+不再新增功能或发布新版本；已发布的 1.0.6 仍可继续使用。
+
+推荐使用：
+
+- 项目仓库：[zhangzhuang12/nangong-shiguang](https://github.com/zhangzhuang12/nangong-shiguang)（南工拾光）
+- 下载与更新：[www120147-123/app-updates Releases](https://github.com/www120147-123/app-updates/releases)
+
+感谢使用与反馈。
+
 ## 简介
 
 NJIT Pocket 把常用校园服务集中到一个 App：
@@ -130,6 +142,8 @@ flutter build apk --release
 密钥库、密码和本地登录凭据都不会提交到仓库。
 
 ## 发布
+
+> 项目已暂停开发，以下流程仅作为历史参考，不再产生新的正式版本。
 
 1. 修改 `pubspec.yaml` 的 `version` 与 `lib/core/app_info.dart` 的 `version`；
 2. 更新 `CHANGELOG.md`；
